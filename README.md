@@ -51,6 +51,29 @@ Demo password: `luxdev123`
 
 Submission status and support status are kept separate and shown **side by side** on every student-facing record.
 
+Everyone can open **Your account** (`/account`, from their name in the header) to see their details and tutor, change their password (this signs out their other devices), or sign out other devices.
+
+## Managing the cohort in the portal
+
+CSV imports still work, but the cohort lead can also do everything in the portal:
+
+- **Assignments → Add assignment / Edit assignment**: code, title, week, kind, skill, required, deadline (EAT), Squad link and deliverables. Every active student in the cohort gets the new item straight away. Changing a deadline moves reminders, but students with an approved extension keep their own deadline.
+- **Students → Add a student**: name, email, cohort, tutor. They're emailed an invite to set a password and aren't chased for deadlines that passed before they joined.
+- **Deactivate / Reactivate** a student (on their record) or a staff member (Admin → Staff). Deactivated people are signed out everywhere, can't sign in, get no reminders, and their open follow-ups are closed. **Students → Show deactivated** lists them.
+- **Send sign-in link**: an invite if they've never set a password, otherwise a reset link. Tutors can send one to their own students.
+
+## Reports and weekly summary
+
+- **CSV downloads** (Students and Cohort Overview): `/reports/progress.csv` (every required item per student: deadline, why it changed, status, revision items, student note) and `/reports/tickets.csv`. Tutors get their own students, and the lead gets everyone. Cells that start with `= + - @` are escaped so spreadsheet apps don't run them as formulas.
+- **Weekly summary** every Monday from 08:00 EAT, in the portal and by email, sent once per week (`luxbound/digest.py`):
+  - **Tutors** get their students' overdue work, items to verify in Squad, items awaiting review, tickets waiting for a reply, late follow-ups and the week's deadlines.
+  - **The lead** gets the completion rate, overdue work by student, unanswered and flagged tickets, recurring issues and late follow-ups.
+  - **Admin → Send weekly summary now** sends one immediately. Set `WEEKLY_DIGEST=off` to turn it off.
+
+## Accessibility and mobile
+
+There's a skip link, visible keyboard focus, labelled form fields and icons, `aria-current` on the active page, and screen-reader text for progress bars and unread notifications. Errors are announced as alerts. On phones the navigation scrolls sideways, tables scroll inside their card, touch targets are at least 40–44px, and inputs use a 16px font so iOS doesn't zoom in.
+
 ## Early-warning rules (`luxbound/rules.py`)
 
 Rules run every 15 minutes (`RULES_INTERVAL_MIN`) and after every status change. Every notice and follow-up has a dedupe key, so each one fires once.
@@ -92,6 +115,7 @@ Copy `.env.example` to `.env` and fill it in. `python -m luxbound` reads it auto
 | `COOKIE_SECURE` | false | Set `true` behind HTTPS |
 | `RULES_INTERVAL_MIN` | 15 | |
 | `RECURRING_THRESHOLD` | 3 | |
+| `WEEKLY_DIGEST` | on | `off` stops the Monday summary for tutors and the lead |
 | `FLASK_ENV=production` | | Hides the demo accounts on the login page |
 
 ## Code layout
@@ -106,11 +130,13 @@ luxbound/
   notify.py       portal notification + email, once per dedupe key
   mailer.py       SMTP
   imports.py      roster / assignments / Squad status CSV imports
+  accounts.py     invites, reset links, deactivate / reactivate
+  digest.py       Monday weekly summary for tutors and the lead
   auth.py         sessions, passwords, CSRF, who can see what
   db.py           SQLite schema and helpers
   views/          routes for each area
   templates/      Jinja pages
-tests/            pytest: rules engine + end-to-end
+tests/            pytest: rules engine, end-to-end, management / account / reports / digest
 ```
 
 ## Privacy

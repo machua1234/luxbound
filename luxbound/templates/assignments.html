@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% set title = 'Assignments' %}
 {% block body %}
-<h1>Assignments & projects</h1><p class="sub">Open one to confirm submission and review status from Squad for {{ 'every student' if g.user.role == 'lead' else 'your students' }}.</p>
+<div class="row" style="justify-content:space-between"><div><h1>Assignments & projects</h1><p class="sub">Open one to confirm submission and review status from Squad for {{ 'every student' if g.user.role == 'lead' else 'your students' }}.</p></div>
+  {% if g.user.role == 'lead' %}<a class="btn" href="/assignments/new">Add assignment</a>{% endif %}</div>
 <div class="card">
 {% if rows %}
 <table><tr><th>Item</th><th>Skill</th><th>Deadline</th><th>Submitted</th><th>To verify</th><th>Overdue</th></tr>

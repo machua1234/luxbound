@@ -174,5 +174,8 @@ def run_rules(at: datetime | None = None) -> dict:
             if issue["status"] == "fix_shared":
                 msg.fix_shared(t, issue, get("SELECT * FROM users WHERE id = ?", t["student_id"]))
 
+    from .digest import send_weekly_digests
+    summary["digests"] = send_weekly_digests(at)
+
     run("INSERT INTO rule_runs (started_at, summary) VALUES (?, ?)", iso(at), json.dumps(summary))
     return summary

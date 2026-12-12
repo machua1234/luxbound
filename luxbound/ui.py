@@ -39,7 +39,8 @@ def stat(label, value, tone="", sub=""):
 def bar(n, total):
     pct = round(n / total * 100) if total else 100
     cls = "low" if pct < 50 else "mid" if pct < 80 else ""
-    return Markup('<div class="bar {0}" title="{1}%"><i style="width:{1}%"></i></div>').format(cls, pct)
+    label = f"{n} of {total} done ({pct}%)" if total else "Nothing due yet"
+    return Markup('<div class="bar {0}" title="{1}%" role="img" aria-label="{2}"><i style="width:{1}%"></i></div>').format(cls, pct, label)
 
 
 def nl2br(value):

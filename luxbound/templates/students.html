@@ -1,12 +1,16 @@
 {% extends "base.html" %}
 {% set title = 'Students' %}
 {% block body %}
-<h1>Students</h1><p class="sub">{{ 'Everyone in the cohort.' if g.user.role == 'lead' else 'Students assigned to you.' }} Submission and support status are shown side by side.</p>
+<div class="row" style="justify-content:space-between"><div><h1>Students</h1><p class="sub">{{ 'Everyone in the cohort.' if g.user.role == 'lead' else 'Students assigned to you.' }} Submission and support status are shown side by side.</p></div>
+  <div class="row">
+    <a class="btn sm ghost" href="/reports/progress.csv">Download progress (CSV)</a>
+    {% if g.user.role == 'lead' %}<a class="btn sm ghost" href="{{ '/students' if show_all else '/students?show=all' }}">{{ 'Hide deactivated' if show_all else 'Show deactivated' }}</a><a class="btn sm" href="/students/new">Add a student</a>{% endif %}
+  </div></div>
 <div class="card">
 {% if rows %}
 <table><tr><th>Student</th>{% if g.user.role == 'lead' %}<th>Tutor</th>{% endif %}<th>Completed (due so far)</th><th>Submission status</th><th>Support status</th></tr>
 {% for r in rows %}<tr>
-  <td><a href="/students/{{ r.u.id }}">{{ r.u.first_name }} {{ r.u.last_name }}</a><br><small>{{ r.u.email }}</small></td>
+  <td><a href="/students/{{ r.u.id }}">{{ r.u.first_name }} {{ r.u.last_name }}</a>{% if not r.u.active %} {{ pill('neutral', 'Deactivated') }}{% endif %}<br><small>{{ r.u.email }}</small></td>
   {% if g.user.role == 'lead' %}<td>{{ r.u.tutor_first or '—' }}</td>{% endif %}
   <td>{{ bar(r.done, r.past_due) }}<small>{{ r.done }}/{{ r.past_due }}</small></td>
   <td>{% if r.overdue %}{{ pill('bad', r.overdue ~ ' overdue') }}{% endif %} {% if r.unchecked %}{{ pill('warn', r.unchecked ~ ' to verify') }}{% endif %} {% if not r.overdue and not r.unchecked %}{{ pill('good', 'On track') }}{% endif %}</td>

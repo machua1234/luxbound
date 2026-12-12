@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% set title = 'Add a student' %}
+{% block body %}
+<p><a href="/students">← Students</a></p>
+<h1>Add a student</h1>
+<p class="sub">They’ll get an email invite to set a password. For a whole cohort at once, use the roster import under Admin.</p>
+{% include "_errors.html" %}
+<form class="card stack" method="post" action="/students/new" style="max-width:640px">
+  {{ csrf_field() }}
+  <div class="grid g2">
+    <div><label for="f-first">First name</label><input id="f-first" type="text" name="first_name" required value="{{ v.first_name or '' }}" autocomplete="off"></div>
+    <div><label for="f-last">Last name</label><input id="f-last" type="text" name="last_name" value="{{ v.last_name or '' }}" autocomplete="off"></div>
+  </div>
+  <label for="f-email">Email</label><input id="f-email" type="email" name="email" required value="{{ v.email or '' }}" autocomplete="off">
+  <div class="grid g2">
+    <div><label for="f-cohort">Cohort</label><select id="f-cohort" name="cohort_id" required>{% for c in cohorts %}<option value="{{ c.id }}" {{ 'selected' if c.id == v.cohort_id }}>{{ c.name }}</option>{% endfor %}</select></div>
+    <div><label for="f-tutor">Tutor</label><select id="f-tutor" name="tutor_id"><option value="">Not assigned yet</option>{% for t in tutors %}<option value="{{ t.id }}" {{ 'selected' if t.id == v.tutor_id }}>{{ t.first_name }} {{ t.last_name }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="form-actions"><button class="btn">Add and send invite</button><a class="btn ghost" href="/students">Cancel</a></div>
+</form>
+{% endblock %}

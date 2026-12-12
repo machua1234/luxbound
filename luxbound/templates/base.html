@@ -7,21 +7,23 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ title }}{% endblock %} · LuxDevHQ Progress & Support</title>
+<meta name="theme-color" content="#4338ca">
 <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
 </head><body>
+<a class="skip" href="#main">Skip to content</a>
 {% if g.user %}
 <header class="top">
   <a class="brand" href="/"><span class="logo">L</span><span>LuxDevHQ <b>Progress & Support</b></span></a>
-  <nav>{% for href, label in nav[g.user.role] %}<a href="{{ href }}" class="{{ 'on' if active == href }}">{{ label }}</a>{% endfor %}</nav>
+  <nav aria-label="Main">{% for href, label in nav[g.user.role] %}<a href="{{ href }}" class="{{ 'on' if active == href }}"{% if active == href %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
   <div class="me">
-    <a href="/notifications" class="bell {{ 'has' if g.unread }}" title="Notifications">🔔{% if g.unread %}<span>{{ g.unread }}</span>{% endif %}</a>
-    <span class="who">{{ g.user.first_name }} · {{ {'lead': 'Cohort lead', 'tutor': 'Tutor'}.get(g.user.role, 'Student') }}</span>
+    <a href="/notifications" class="bell {{ 'has' if g.unread }}" title="Notifications" aria-label="Notifications{% if g.unread %}, {{ g.unread }} unread{% endif %}"{% if active == '/notifications' %} aria-current="page"{% endif %}><span aria-hidden="true">🔔</span>{% if g.unread %}<span class="count" aria-hidden="true">{{ g.unread }}</span>{% endif %}</a>
+    <a class="who" href="/account" title="Your account"{% if active == '/account' %} aria-current="page"{% endif %}>{{ g.user.first_name }} · {{ {'lead': 'Cohort lead', 'tutor': 'Tutor'}.get(g.user.role, 'Student') }}</a>
     <form method="post" action="/logout">{{ csrf_field() }}<button class="link">Sign out</button></form>
   </div>
 </header>
 {% endif %}
-<main class="{{ 'bare' if bare }}">
-{% for category, text in get_flashed_messages(with_categories=true) %}<div class="flash {{ category }}">{{ text }}</div>{% endfor %}
+<main id="main" tabindex="-1" class="{{ 'bare' if bare }}">
+{% for category, text in get_flashed_messages(with_categories=true) %}<div class="flash {{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ text }}</div>{% endfor %}
 {% block body %}{% endblock %}
 </main>
 {% if g.user %}<footer>Submissions, briefs and recordings stay in Squad. This portal tracks what’s owed, what’s blocking, and who acts next. Times shown in EAT.</footer>{% endif %}
