@@ -1,8 +1,10 @@
+from urllib.parse import quote
+
 from flask import Blueprint, current_app, flash, g, make_response, redirect, render_template, request
 
-from ..auth import consume_token, end_session, hash_password, issue_token, start_session, verify_password
+from ..accounts import send_reset
+from ..auth import consume_token, end_session, hash_password, start_session, verify_password
 from ..db import get, run
-from ..notify import notify
 from ..timeutil import now_iso
 from . import form, safe_back
 
@@ -34,7 +36,7 @@ def login_post():
     user = get("SELECT * FROM users WHERE email = ? AND active = 1", email)
     if not user or not verify_password(request.form.get("password", ""), user["password_hash"]):
         flash("That email and password don’t match. If you haven’t set a password yet, use the link in your invite email.", "error")
-        return redirect(f"/login?email={email}")
+        return redirect("/login?email=" + quote(email))
     resp = make_response(redirect(safe_back(request.form.get("next"), "/")))
     start_session(resp, user["id"])
     return resp
@@ -81,9 +83,6 @@ def forgot():
 def forgot_post():
     user = get("SELECT * FROM users WHERE email = ? AND active = 1", form("email"))
     if user:
-        token = issue_token(user["id"], "reset", 1)
-        notify(user["id"], "account", "Reset your password",
-               "Use the link below to choose a new password. It expires in 24 hours.",
-               link=f"/set-password?token={token}")
+        send_reset(user["id"])
     flash("If that email is registered, a reset link is on its way.", "ok")
     return redirect("/login")

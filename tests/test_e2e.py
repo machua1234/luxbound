@@ -1,5 +1,6 @@
 """End-to-end: the real app on a temp DB with the demo seed, walking every feature as each role."""
 import io
+from datetime import datetime, timedelta
 import re
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 from luxbound import create_app, db
 from luxbound.db import all_, get
 from luxbound.seed import seed
+from luxbound.timeutil import EAT, from_local_input, utcnow
 
 SAMPLES = Path(__file__).resolve().parent.parent / "luxbound" / "static" / "samples"
 BASE = "http://portal.test"
@@ -41,6 +43,11 @@ def user_id(email):
 def sub_id(email, code):
     return q("""SELECT s.id FROM submissions s JOIN users u ON u.id = s.student_id JOIN assignments a ON a.id = s.assignment_id
                 WHERE u.email = ? AND a.code = ?""", email, code)["id"]
+
+
+def local_in(days: int, time: str = "23:59") -> str:
+    """A datetime-local value (EAT) `days` from today, so tests never go stale."""
+    return (utcnow().astimezone(EAT) + timedelta(days=days)).strftime("%Y-%m-%d") + "T" + time
 
 
 class Client:
@@ -210,21 +217,23 @@ def test_report_blocker_with_private_screenshot_reply_and_resolve(users):
 
 def test_revision_request_lists_missing_deliverables_and_deadline(users):
     sid = sub_id("achieng@students.test", "P1")
+    resub = local_in(8)
     ok(users["david"].post(f"/submissions/{sid}/revision", {"items": "README with setup steps\nDashboard screenshot",
-                                                           "due": "2026-12-20T23:59"}, f"/progress/{sid}"), "revision")
+                                                           "due": resub}, f"/progress/{sid}"), "revision")
     s = q("SELECT * FROM submissions WHERE id = ?", sid)
     assert s["status"] == "revision_requested"
     assert s["override_reason"] == "resubmission"
-    assert s["due_override_at"] == "2026-12-20T20:59:00.000Z"
+    assert s["due_override_at"] == from_local_input(resub)
     mail = q("SELECT * FROM outbox WHERE to_email = 'achieng@students.test' AND subject LIKE 'Revision requested%'")
-    for s_ in ("README with setup steps", "Dashboard screenshot", "20 Dec 2026"):
+    d = datetime.strptime(resub[:10], "%Y-%m-%d")
+    for s_ in ("README with setup steps", "Dashboard screenshot", f"{d.day} {d:%b %Y}"):
         assert s_ in mail["text"]
     assert "Still missing" in text(users["achieng"].get(f"/progress/{sid}"))
 
 
 def test_extension_changes_deadline_and_clears_overdue(users):
     sid = sub_id("achieng@students.test", "W10-SQL")
-    ok(users["david"].post(f"/submissions/{sid}/extension", {"due": "2026-12-01T23:59", "note": "Family emergency"},
+    ok(users["david"].post(f"/submissions/{sid}/extension", {"due": local_in(10), "note": "Family emergency"},
                            f"/progress/{sid}"), "extension")
     s = q("SELECT * FROM submissions WHERE id = ?", sid)
     assert s["override_reason"] == "extension"
@@ -261,8 +270,8 @@ def test_catch_up_plan_propose_agree_complete(users):
     kevin = user_id("kevin@students.test")
     assert q("SELECT 1 FROM followups WHERE kind = 'catch_up' AND student_id = ? AND status = 'open'", kevin), "flagged by rule"
     w09 = sub_id("kevin@students.test", "W09-CTE")
-    ok(users["david"].post(f"/students/{kevin}/plan", {"plan": "Finish W09 first, then W10.", "check_in": "2026-11-16T10:00",
-                                                      f"due_{w09}": "2026-11-15T23:59"}, f"/students/{kevin}/plan"), "propose")
+    ok(users["david"].post(f"/students/{kevin}/plan", {"plan": "Finish W09 first, then W10.", "check_in": local_in(3, "10:00"),
+                                                      f"due_{w09}": local_in(2)}, f"/students/{kevin}/plan"), "propose")
     plan = q("SELECT * FROM catchup_plans WHERE student_id = ?", kevin)
     assert plan["status"] == "proposed"
     assert q("SELECT override_reason FROM submissions WHERE id = ?", w09)["override_reason"] == "catch_up"

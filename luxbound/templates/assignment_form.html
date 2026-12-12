@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% set editing = a.id is defined and a.id %}
+{% set title = 'Edit ' ~ a.title if editing else 'New assignment' %}
+{% block body %}
+<p><a href="{{ '/assignments/' ~ a.id if editing else '/assignments' }}">← {{ a.title if editing else 'Assignments' }}</a></p>
+<h1>{{ 'Edit assignment' if editing else 'New assignment or project' }}</h1>
+<p class="sub">The brief and submission stay in Squad. This sets what students owe and the deadline used for reminders.</p>
+{% include "_errors.html" %}
+<form class="card stack" method="post" action="{{ '/assignments/' ~ a.id ~ '/edit' if editing else '/assignments/new' }}" style="max-width:760px">
+  {{ csrf_field() }}
+  {% if not editing %}
+  <label for="f-cohort">Cohort</label>
+  <select id="f-cohort" name="cohort_id" required>{% for c in cohorts %}<option value="{{ c.id }}" {{ 'selected' if c.id == a.cohort_id }}>{{ c.name }}</option>{% endfor %}</select>
+  {% endif %}
+  <div class="grid g2">
+    <div><label for="f-title">Title</label><input id="f-title" type="text" name="title" required value="{{ a.title or '' }}" placeholder="Week 13 window functions assignment"></div>
+    <div><label for="f-code">Code <small>(short and unique, used by imports)</small></label><input id="f-code" type="text" name="code" required value="{{ a.code or '' }}" placeholder="W13-WIN"></div>
+  </div>
+  <div class="grid g3">
+    <div><label for="f-kind">Type</label><select id="f-kind" name="kind"><option value="assignment">Weekly assignment</option><option value="project" {{ 'selected' if a.kind == 'project' }}>Project</option></select></div>
+    <div><label for="f-week">Week <small>(optional)</small></label><input id="f-week" type="text" inputmode="numeric" pattern="[0-9]*" name="week" value="{{ a.week or '' }}"></div>
+    <div><label for="f-skill">Skill</label><input id="f-skill" type="text" name="skill" list="skills" value="{{ a.skill or '' }}"><datalist id="skills">{% for s in skills %}<option value="{{ s }}">{% endfor %}</datalist></div>
+  </div>
+  <label for="f-due">Deadline (EAT)</label><input id="f-due" type="datetime-local" name="due_at" required value="{{ due_local }}">
+  <label for="f-del">Deliverables <small>(one per line — these appear in reminders, e.g. “your GitHub link is still outstanding”)</small></label>
+  <textarea id="f-del" name="deliverables" rows="3" placeholder="GitHub link&#10;README with setup steps">{{ (a.deliverables or '').replace('; ', '\n') }}</textarea>
+  <label for="f-url">Link to the brief in Squad</label><input id="f-url" type="text" inputmode="url" name="squad_url" value="{{ a.squad_url or '' }}" placeholder="https://…">
+  <label class="check"><input type="checkbox" name="required" value="1" {{ 'checked' if a.required }}> Required — counts towards completion and triggers reminders and catch-up rules</label>
+  <div class="form-actions"><button class="btn">{{ 'Save changes' if editing else 'Add assignment' }}</button><a class="btn ghost" href="{{ '/assignments/' ~ a.id if editing else '/assignments' }}">Cancel</a></div>
+</form>
+{% endblock %}

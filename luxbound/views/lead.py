@@ -7,7 +7,8 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from ..auth import login_required, role_required
 from ..db import all_, get, run
-from ..imports import import_assignments, import_roster, import_statuses, parse_csv, send_invite
+from ..accounts import send_invite
+from ..imports import import_assignments, import_roster, import_statuses, parse_csv
 from ..mailer import transport_name
 from ..rules import recurring_threshold, run_rules
 from ..status import SUBMITTED, derive
@@ -121,6 +122,16 @@ def rules_now():
     s = run_rules()
     done = ", ".join(f"{k} {v}" for k, v in s.items() if v) or "nothing new to do"
     flash(f"Rules ran: {done}.", "ok")
+    return redirect("/admin")
+
+
+@bp.post("/admin/digest/send")
+@lead_only
+def digest_now():
+    from ..digest import send_weekly_digests
+    n = send_weekly_digests(force=True)
+    flash(f"Weekly summary sent to {n} staff member{'s' if n != 1 else ''} (in the portal and by email)."
+          if n else "No staff to send a summary to.", "ok")
     return redirect("/admin")
 
 

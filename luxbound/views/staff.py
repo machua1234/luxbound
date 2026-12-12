@@ -13,9 +13,9 @@ bp = Blueprint("staff", __name__)
 staff_only = role_required("tutor", "lead")
 
 
-def my_students(user):
-    base = """SELECT u.*, t.first_name AS tutor_first FROM users u LEFT JOIN users t ON t.id = u.tutor_id
-              WHERE u.role = 'student' AND u.active = 1"""
+def my_students(user, include_inactive=False):
+    base = f"""SELECT u.*, t.first_name AS tutor_first FROM users u LEFT JOIN users t ON t.id = u.tutor_id
+              WHERE u.role = 'student' {'' if include_inactive else 'AND u.active = 1'}"""
     if user["role"] == "lead":
         return all_(base + " ORDER BY u.first_name")
     return all_(base + " AND u.tutor_id = ? ORDER BY u.first_name", user["id"])
@@ -81,8 +81,9 @@ def students():
     open_tickets = {r["student_id"]: r for r in all_(
         """SELECT student_id, COUNT(*) AS n, SUM(status = 'awaiting_tutor') AS waiting FROM tickets
            WHERE status != 'resolved' GROUP BY student_id""")}
+    show_all = g.user["role"] == "lead" and request.args.get("show") == "all"
     rows = []
-    for u in my_students(g.user):
+    for u in my_students(g.user, include_inactive=show_all):
         mine = [s for s in subs if s["student_id"] == u["id"]]
         past_due = [s for s in mine if s["d"]["past"]]
         rows.append(dict(
@@ -92,7 +93,7 @@ def students():
             unchecked=sum(1 for s in mine if s["d"]["needs_confirm"]),
         ))
     rows.sort(key=lambda r: (-r["overdue"], -r["unchecked"]))
-    return render_template("students.html", active="/students", rows=rows)
+    return render_template("students.html", active="/students", rows=rows, show_all=show_all)
 
 
 def load_student(student_id):

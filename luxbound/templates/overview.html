@@ -6,7 +6,8 @@
 {% else %}
 <div class="row" style="justify-content:space-between"><div><h1>{{ cohort.name }} overview</h1>
   <p class="sub">{{ students }} active students · rules last ran {{ relative(last_run.started_at, at) if last_run else 'never' }}</p></div>
-  {% if cohorts|length > 1 %}<form class="row"><select name="cohort" onchange="this.form.submit()" style="width:auto">{% for c in cohorts %}<option value="{{ c.id }}" {{ 'selected' if c.id == cohort.id }}>{{ c.name }}</option>{% endfor %}</select></form>{% endif %}</div>
+  <div class="row"><a class="btn sm ghost" href="/reports/progress.csv">Progress (CSV)</a><a class="btn sm ghost" href="/reports/tickets.csv">Tickets (CSV)</a>
+  {% if cohorts|length > 1 %}<form class="row"><label for="cohort-pick" class="sr-only">Cohort</label><select id="cohort-pick" name="cohort" onchange="this.form.submit()" style="width:auto">{% for c in cohorts %}<option value="{{ c.id }}" {{ 'selected' if c.id == cohort.id }}>{{ c.name }}</option>{% endfor %}</select></form>{% endif %}</div></div>
 
 <div class="stats">
   {{ stat('Completion rate', completion, '', completed ~ ' of ' ~ past_due ~ ' due items submitted') }}

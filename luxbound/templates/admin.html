@@ -25,15 +25,21 @@
   <div class="card"><div class="row" style="justify-content:space-between"><h2>Early-warning rules</h2>
     <form method="post" action="/admin/rules/run" class="inline">{{ csrf_field() }}<button class="btn sm">Run now</button></form></div>
     <p class="muted">Rules run automatically every {{ interval }} minutes and after every status update. Each notice is sent once.</p>
+    <p class="muted">Tutors and leads get a weekly summary every Monday from 08:00 EAT.</p>
+    <form method="post" action="/admin/digest/send" class="inline">{{ csrf_field() }}<button class="btn sm ghost">Send weekly summary now</button></form>
     {% if runs %}<table>{% for r in runs %}<tr><td><small>{{ r.started_at|fmt }}</small></td><td><small>{{ r.parts }}</small></td></tr>{% endfor %}</table>{% endif %}</div>
   <div class="card"><h2>Recent imports</h2>{% if imports %}<table>{% for i in imports %}<tr><td><small>{{ i.created_at|fmt }}</small></td><td>{{ i.kind }}{% if i.filename %} · {{ i.filename }}{% endif %}</td><td>+{{ i.created }} / ~{{ i.updated }}{% if i.errors %}<br><small style="color:var(--bad)">{{ i.errors }}</small>{% endif %}</td></tr>{% endfor %}</table>{% else %}{{ empty('No imports yet.') }}{% endif %}</div>
 </div>
 
 <div class="grid g2">
-  <div class="card"><h2>Staff</h2><table>{% for s in staff %}<tr><td>{{ s.first_name }} {{ s.last_name }}</td><td>{{ s.email }}</td><td>{{ s.role }}</td></tr>{% endfor %}</table>
+  <div class="card"><h2>Staff</h2><div class="table-wrap"><table>{% for s in staff %}<tr><td>{{ s.first_name }} {{ s.last_name }}{% if not s.active %} {{ pill('neutral', 'Deactivated') }}{% endif %}<br><small>{{ s.email }} · {{ 'Cohort lead' if s.role == 'lead' else 'Tutor' }}</small></td>
+      <td class="actions">{% if s.id != g.user.id %}
+        {% if s.active %}<form method="post" action="/users/{{ s.id }}/send-link" class="inline">{{ csrf_field() }}<input type="hidden" name="back" value="/admin"><button class="btn sm ghost">{{ 'Reset link' if s.password_hash else 'Resend invite' }}</button></form>{% endif %}
+        <form method="post" action="/users/{{ s.id }}/active" class="inline">{{ csrf_field() }}<input type="hidden" name="back" value="/admin"><input type="hidden" name="active" value="{{ '0' if s.active else '1' }}"><button class="btn sm ghost">{{ 'Deactivate' if s.active else 'Reactivate' }}</button></form>
+      {% else %}<small class="muted">You</small>{% endif %}</td></tr>{% endfor %}</table></div>
     <form class="stack" method="post" action="/admin/staff">{{ csrf_field() }}<h3 style="margin-top:1rem">Add staff</h3>
-      <div class="grid g2"><input type="text" name="first_name" placeholder="First name" required><input type="text" name="last_name" placeholder="Last name"></div>
-      <div class="grid g2" style="margin-top:.5rem"><input type="email" name="email" placeholder="Email" required><select name="role"><option value="tutor">Tutor</option><option value="lead">Cohort lead</option></select></div>
+      <div class="grid g2"><input type="text" name="first_name" placeholder="First name" aria-label="First name" required><input type="text" name="last_name" placeholder="Last name" aria-label="Last name"></div>
+      <div class="grid g2" style="margin-top:.5rem"><input type="email" name="email" placeholder="Email" aria-label="Email" required><select name="role" aria-label="Role"><option value="tutor">Tutor</option><option value="lead">Cohort lead</option></select></div>
       <div class="form-actions"><button class="btn sm">Invite</button></div></form></div>
   <div class="card"><h2>Email outbox</h2><p class="muted">Every email the portal has sent, with the time it was sent. Invite and reset links are here too.</p><a class="btn sm ghost" href="/admin/outbox">Open outbox</a></div>
 </div>

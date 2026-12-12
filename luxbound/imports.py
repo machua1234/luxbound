@@ -3,9 +3,8 @@ import csv
 import io
 import re
 
-from .auth import issue_token
+from .accounts import send_invite  # noqa: F401 — re-exported for older imports
 from .db import all_, ensure_submission_rows, get, run, tx
-from .notify import notify
 from .timeutil import now_iso, parse_import_date
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -22,15 +21,6 @@ def parse_csv(data: bytes | str) -> list[dict]:
         return []
     header = [re.sub(r"\s+", "_", h.strip().lower()) for h in rows[0]]
     return [{h: (r[i].strip() if i < len(r) else "") for i, h in enumerate(header)} for r in rows[1:]]
-
-
-def send_invite(user_id: int):
-    token = issue_token(user_id, "invite", 14)
-    notify(user_id, "account", "Welcome to LuxDevHQ Progress & Support",
-           "This portal shows your required assignments and projects, what’s still outstanding, and lets you report "
-           "technical blockers to your tutor. You’ll keep submitting your work in Squad as usual.\n\n"
-           "Set your password to sign in:",
-           link=f"/set-password?token={token}")
 
 
 def import_roster(rows, cohort, deactivate_missing=False):
