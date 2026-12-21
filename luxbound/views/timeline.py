@@ -1,0 +1,96 @@
+"""One student's full story: status changes, notices, tickets, plans and follow-ups, newest first."""
+from flask import Blueprint, render_template, request
+
+from ..db import all_
+from ..rules import student_name
+from ..status import SUBMISSION_STATUSES
+from ..timeutil import utcnow
+from .staff import load_student, staff_only
+
+bp = Blueprint("timeline", __name__)
+
+FILTERS = [("all", "Everything"), ("work", "Submissions"), ("notices", "Notices sent"),
+           ("support", "Support"), ("plans", "Plans & follow-ups"), ("account", "Account")]
+
+
+def _label(status):
+    return SUBMISSION_STATUSES.get(status, status or "—")
+
+
+def _short(text, n=180):
+    text = " ".join((text or "").split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def build_timeline(student_id: int) -> list[dict]:
+    ev = []
+
+    def add(at, group, icon, title, detail="", link=None, who=None, tone=""):
+        if at:
+            ev.append(dict(at=at, group=group, icon=icon, title=title, detail=detail, link=link, who=who, tone=tone))
+
+    for e in all_("""SELECT e.*, a.title, u.first_name AS actor, u.role AS actor_role FROM submission_events e
+                     JOIN submissions s ON s.id = e.submission_id JOIN assignments a ON a.id = s.assignment_id
+                     LEFT JOIN users u ON u.id = e.actor_id WHERE s.student_id = ?""", student_id):
+        change = (f"{_label(e['from_status'])} → {_label(e['to_status'])}"
+                  if e["from_status"] != e["to_status"] else _label(e["to_status"]))
+        tone = {"approved": "good", "outstanding": "bad", "revision_requested": "warn"}.get(e["to_status"], "info")
+        add(e["created_at"], "work", "📄", f"{e['title']}: {change}", _short(e["note"]), f"/progress/{e['submission_id']}",
+            e["actor"] or "Import", tone)
+
+    for n in all_("SELECT * FROM notifications WHERE user_id = ?", student_id):
+        mail = {"sent": "emailed", "logged": "email recorded (no SMTP)", "failed": "email failed",
+                "portal_only": "portal only (student’s choice)", "skipped": "portal only"}.get(n["email_status"], "")
+        tone = "bad" if n["kind"] == "overdue" else "warn" if n["kind"] in ("revision", "confirm_submission") else ""
+        add(n["created_at"], "notices", "✉️", f"Notice: {n['title']}",
+            f"{mail}{' · read ' if n['read_at'] else ' · not read yet' if mail else ''}".strip(" ·"),
+            None, "Portal", tone)
+
+    for t in all_("""SELECT t.*, a.title AS assignment_title FROM tickets t
+                     LEFT JOIN assignments a ON a.id = t.assignment_id WHERE t.student_id = ?""", student_id):
+        link = f"/support/{t['id']}"
+        add(t["created_at"], "support", "🛟", f"Raised ticket #{t['id']} · {t['skill']}",
+            _short(t["trying_to_do"]) + (f" (for {t['assignment_title']})" if t["assignment_title"] else ""), link, "Student")
+        add(t["escalated_at"], "support", "⚑", f"Ticket #{t['id']} flagged to the cohort lead",
+            "No tutor reply within one working day", link, "Rules", "bad")
+        add(t["resolved_at"], "support", "✅", f"Ticket #{t['id']} resolved", "", link, None, "good")
+        if t["can_proceed"]:
+            add(t["resolved_at"] or t["first_reply_at"], "support", "↪", f"Ticket #{t['id']}: can proceed? {t['can_proceed']}",
+                "", link, "Student")
+    for m in all_("""SELECT m.*, u.first_name, u.role FROM ticket_messages m JOIN tickets t ON t.id = m.ticket_id
+                     JOIN users u ON u.id = m.author_id WHERE t.student_id = ?""", student_id):
+        add(m["created_at"], "support", "💬", f"Reply on ticket #{m['ticket_id']}", _short(m["body"]),
+            f"/support/{m['ticket_id']}", m["first_name"])
+
+    for p in all_("""SELECT p.*, u.first_name AS tutor FROM catchup_plans p JOIN users u ON u.id = p.tutor_id
+                     WHERE p.student_id = ?""", student_id):
+        link = f"/plans/{p['id']}"
+        add(p["created_at"], "plans", "🗓", "Catch-up plan proposed", _short(p["plan"]), link, p["tutor"], "info")
+        add(p["agreed_at"], "plans", "🤝", "Catch-up plan agreed", "", link, "Student", "good")
+        add(p["completed_at"], "plans", "🏁", "Catch-up plan completed", "", link, p["tutor"], "good")
+    for f in all_("""SELECT f.*, u.first_name AS owner FROM followups f JOIN users u ON u.id = f.owner_id
+                     WHERE f.student_id = ?""", student_id):
+        add(f["created_at"], "plans", "📌", f"Follow-up for {f['owner']}", _short(f["next_action"]), None, "Rules")
+        add(f["done_at"], "plans", "☑️", f"Follow-up closed", _short(f["done_note"] or f["next_action"]), None, f["owner"])
+
+    for a in all_("""SELECT a.*, u.first_name FROM activity a LEFT JOIN users u ON u.id = a.actor_id
+                     WHERE a.student_id = ?""", student_id):
+        tone = {"deactivated": "bad", "reactivated": "good"}.get(a["kind"], "info")
+        add(a["created_at"], "account", "👤", a["text"], "", None, a["first_name"], tone)
+
+    ev.sort(key=lambda e: e["at"], reverse=True)
+    return ev
+
+
+@bp.get("/students/<int:student_id>/timeline")
+@staff_only
+def timeline(student_id):
+    s = load_student(student_id)
+    show = request.args.get("show", "all")
+    if show not in dict(FILTERS):
+        show = "all"
+    events = build_timeline(student_id)
+    counts = {k: (len(events) if k == "all" else sum(1 for e in events if e["group"] == k)) for k, _ in FILTERS}
+    shown = events if show == "all" else [e for e in events if e["group"] == show]
+    return render_template("timeline.html", active="/students", s=s, name=student_name(s), at=utcnow(),
+                           events=shown[:300], total=len(shown), filters=FILTERS, show=show, counts=counts)

@@ -175,3 +175,20 @@ nav a[aria-current="page"] { font-weight: 700; }
   .row { flex-wrap: wrap; }
   h1 { font-size: 1.35rem; }
 }
+
+fieldset.prefs { border: 0; padding: 0; margin: .5rem 0 0; display: grid; gap: .55rem; }
+
+/* ── Timeline ───────────────────────────────────────────────────────────────────────── */
+.tabs { display: flex; gap: .35rem; flex-wrap: wrap; margin: 0 0 1rem; }
+.tabs a { padding: .4rem .8rem; border-radius: 99px; border: 1px solid var(--line); background: #fff; color: var(--ink); font-size: .88rem; }
+.tabs a.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.tabs a:hover { text-decoration: none; border-color: var(--brand-2); }
+.tabs .n { opacity: .75; font-size: .8rem; margin-left: .15rem; }
+ol.timeline { list-style: none; margin: 0; padding: 0; }
+ol.timeline .day h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 1.1rem 0 .4rem; }
+ol.timeline .day:first-child h2 { margin-top: 0; }
+ol.timeline .ev { display: grid; grid-template-columns: 2rem 1fr; gap: .6rem; padding: .55rem 0 .55rem .6rem; border-left: 3px solid var(--line); margin-left: .2rem; }
+ol.timeline .ev.good { border-left-color: var(--good); } ol.timeline .ev.bad { border-left-color: var(--bad); }
+ol.timeline .ev.warn { border-left-color: #d97706; } ol.timeline .ev.info { border-left-color: var(--info); }
+ol.timeline .ic { font-size: 1.1rem; line-height: 1.4; text-align: center; }
+ol.timeline .t { font-weight: 600; } ol.timeline .muted { overflow-wrap: anywhere; }

@@ -5,7 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from ..accounts import send_invite, send_signin_link, set_active
 from ..auth import can_see_student, is_staff, role_required
-from ..db import all_, ensure_submission_rows, get, run
+from ..db import all_, ensure_submission_rows, get, log_activity, run
 from ..imports import EMAIL_RE
 from ..rules import run_rules
 from ..status import DEFAULT_SKILLS
@@ -147,6 +147,7 @@ def student_create():
                  VALUES (?, ?, ?, 'student', ?, ?, ?)""",
               v["email"], v["first_name"], v["last_name"], v["cohort_id"], v["tutor_id"], now_iso()).lastrowid
     ensure_submission_rows(v["cohort_id"])
+    log_activity(sid, g.user["id"], "added", f"Added to the portal by {g.user['first_name']}")
     send_invite(sid)
     flash(f"Added {v['first_name']} and emailed an invite to set a password.", "ok")
     return redirect(f"/students/{sid}")
@@ -163,7 +164,7 @@ def user_active(uid):
         flash("You can’t deactivate your own account.", "error")
         return redirect(safe_back(request.form.get("back"), "/admin"))
     active = request.form.get("active") == "1"
-    set_active(uid, active, f"{u['first_name']} deactivated by {g.user['first_name']}")
+    set_active(uid, active, f"{u['first_name']} deactivated by {g.user['first_name']}", g.user["id"])
     if active and u["role"] == "student" and u["cohort_id"]:
         ensure_submission_rows(u["cohort_id"])
     flash(f"{u['first_name']} {'reactivated' if active else 'deactivated — they can no longer sign in, and get no reminders'}.", "ok")

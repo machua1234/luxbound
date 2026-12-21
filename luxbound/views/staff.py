@@ -129,10 +129,11 @@ def set_tutor(student_id):
     if g.user["role"] != "lead":
         abort(403)
     tutor_id = request.form.get("tutor_id", type=int)
-    if tutor_id and not get("SELECT 1 FROM users WHERE id = ? AND role = 'tutor'", tutor_id):
+    if tutor_id and not get("SELECT 1 FROM users WHERE id = ? AND role = 'tutor' AND active = 1", tutor_id):
         abort(400)
-    run("UPDATE users SET tutor_id = ? WHERE id = ? AND role = 'student'", tutor_id, student_id)
-    flash("Tutor updated.", "ok")
+    from ..accounts import reassign_student
+    changed = reassign_student(student_id, tutor_id, g.user)
+    flash("Tutor updated. Their open follow-ups and tickets moved with them." if changed else "No change.", "ok")
     return redirect(f"/students/{student_id}")
 
 

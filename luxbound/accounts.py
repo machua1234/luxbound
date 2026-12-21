@@ -1,6 +1,6 @@
 """Invites, reset links and account changes."""
 from .auth import issue_token
-from .db import get, run
+from .db import get, log_activity, run, tx
 from .notify import notify
 from .timeutil import now_iso
 
@@ -31,10 +31,55 @@ def send_signin_link(user_id: int) -> str:
     return "invite"
 
 
-def set_active(user_id: int, active: bool, note: str):
+def set_active(user_id: int, active: bool, note: str, actor_id=None):
     """Deactivating signs the person out everywhere and closes the follow-ups about them."""
     run("UPDATE users SET active = ? WHERE id = ?", 1 if active else 0, user_id)
+    if get("SELECT 1 FROM users WHERE id = ? AND role = 'student'", user_id):
+        log_activity(user_id, actor_id, "reactivated" if active else "deactivated",
+                     "Account reactivated" if active else "Account deactivated: signed out, no more reminders")
     if not active:
         run("DELETE FROM sessions WHERE user_id = ?", user_id)
         run("""UPDATE followups SET status = 'done', done_at = ?, done_note = ?
                WHERE status = 'open' AND student_id = ?""", now_iso(), note, user_id)
+
+
+def reassign_student(student_id: int, tutor_id, actor) -> bool:
+    """Give a student a new tutor. Their open follow-ups and tickets held by the old tutor move too,
+    so nothing is left waiting with someone who no longer looks after them. Returns False if unchanged."""
+    from .messages import staff_alert
+
+    s = get("SELECT * FROM users WHERE id = ? AND role = 'student'", student_id)
+    if not s or s["tutor_id"] == tutor_id:
+        return False
+    old, new = s["tutor_id"], (get("SELECT * FROM users WHERE id = ?", tutor_id) if tutor_id else None)
+    moved_f = moved_t = 0
+    with tx():
+        run("UPDATE users SET tutor_id = ? WHERE id = ?", tutor_id, student_id)
+        if old and new:
+            moved_f = run("UPDATE followups SET owner_id = ? WHERE student_id = ? AND owner_id = ? AND status = 'open'",
+                          new["id"], student_id, old).rowcount
+            moved_t = run("UPDATE tickets SET assignee_id = ? WHERE student_id = ? AND assignee_id = ? AND status != 'resolved'",
+                          new["id"], student_id, old).rowcount
+        name = f"{s['first_name']} {s['last_name']}".strip()
+        old_name = (get("SELECT first_name, last_name FROM users WHERE id = ?", old) or {}) if old else {}
+        was = f"{old_name.get('first_name', '')} {old_name.get('last_name', '')}".strip() or "no one"
+        now = f"{new['first_name']} {new['last_name']}".strip() if new else "no one"
+        extra = []
+        if moved_f:
+            extra.append(f"{moved_f} open follow-up{'s' if moved_f != 1 else ''}")
+        if moved_t:
+            extra.append(f"{moved_t} open ticket{'s' if moved_t != 1 else ''}")
+        log_activity(student_id, actor["id"] if actor else None, "tutor_changed",
+                     f"Tutor changed from {was} to {now} by {actor['first_name'] if actor else 'the system'}"
+                     + (f"; moved {' and '.join(extra)}" if extra else ""))
+    if new:
+        staff_alert(new["id"], f"New student: {name}",
+                    f"{name} is now assigned to you (previously {was})."
+                    + (f" {' and '.join(extra).capitalize()} moved to you." if extra else "")
+                    + " Check their record for anything overdue or waiting.",
+                    f"/students/{student_id}", dedupe_key=f"assigned:{student_id}:{new['id']}:{now_iso()}")
+        notify(student_id, "tutor_change", f"Your tutor is now {new['first_name']} {new['last_name']}".strip(),
+               f"{new['first_name']} will follow up on your assignments and support tickets from now on. "
+               f"You can reach them at {new['email']}.", link="/progress",
+               dedupe_key=f"tutor-change:{student_id}:{new['id']}:{now_iso()}")
+    return True

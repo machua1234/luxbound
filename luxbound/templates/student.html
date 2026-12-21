@@ -4,7 +4,7 @@
 <p><a href="/students">← Students</a></p>
 <div class="row" style="justify-content:space-between"><div><h1>{{ name }}{% if not s.active %} {{ pill('neutral', 'Deactivated') }}{% endif %}</h1>
   <p class="sub">{{ s.email }} · Tutor: {{ (s.tutor_first ~ ' ' ~ s.tutor_last) if s.tutor_first else 'not assigned' }}</p></div>
-  <div class="row">{% if any_overdue %}<a class="btn warn" href="/students/{{ s.id }}/plan">Propose catch-up plan</a>{% endif %}</div></div>
+  <div class="row"><a class="btn ghost" href="/students/{{ s.id }}/timeline">Activity timeline</a>{% if any_overdue %}<a class="btn warn" href="/students/{{ s.id }}/plan">Propose catch-up plan</a>{% endif %}</div></div>
 
 {% if followups %}<div class="card" style="border-color:#fecaca"><h2>Open follow-ups</h2><table>{% for f in followups %}<tr><td>{{ f.next_action }}</td><td>{{ f.owner_first }}</td><td>{{ due(f.due_at, at) }}</td></tr>{% endfor %}</table></div>{% endif %}
 
@@ -24,7 +24,7 @@
       </div></div>
     {% if tutors %}<form class="card stack" method="post" action="/students/{{ s.id }}/tutor">{{ csrf_field() }}<h2>Assigned tutor</h2>
       <div class="row"><select name="tutor_id" style="max-width:220px"><option value="">—</option>{% for t in tutors %}<option value="{{ t.id }}" {{ 'selected' if t.id == s.tutor_id }}>{{ t.first_name }} {{ t.last_name }}</option>{% endfor %}</select><button class="btn sm">Save</button></div></form>{% endif %}
-    <div class="card"><h2>Recent notices</h2>{% if notices %}<table>{% for n in notices %}<tr><td><small>{{ n.created_at|fmt }}</small><br>{{ n.title }}<br><small>Email: {{ n.email_status or '—' }}</small></td></tr>{% endfor %}</table>{% else %}{{ empty('None sent.') }}{% endif %}</div>
+    <div class="card"><h2>Recent notices</h2>{% if notices %}<table>{% for n in notices %}<tr><td><small>{{ n.created_at|fmt }}</small><br>{{ n.title }}<br><small>Email: {{ {'portal_only': 'off (student’s choice)'}.get(n.email_status, n.email_status or '—') }}</small></td></tr>{% endfor %}</table>{% else %}{{ empty('None sent.') }}{% endif %}</div>
   </div>
 </div>
 {% endblock %}

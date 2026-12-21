@@ -201,7 +201,26 @@ CREATE TABLE IF NOT EXISTS rule_runs (
   summary TEXT NOT NULL
 );
 
+-- Things that happen to a student outside submissions/tickets/plans (tutor changes, added, deactivated…)
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY,
+  student_id INTEGER NOT NULL REFERENCES users(id),
+  actor_id INTEGER REFERENCES users(id),
+  kind TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+-- Per-person choice of email + portal (email = 1, the default) or portal only (email = 0)
+CREATE TABLE IF NOT EXISTS notification_prefs (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL,
+  email INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (user_id, kind)
+);
+
 CREATE INDEX IF NOT EXISTS idx_sub_student ON submissions(student_id);
+CREATE INDEX IF NOT EXISTS idx_activity_student ON activity(student_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_notif_kind ON notifications(user_id, kind);
 CREATE INDEX IF NOT EXISTS idx_ticket_student ON tickets(student_id);
 CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, read_at);
 CREATE INDEX IF NOT EXISTS idx_followup_owner ON followups(owner_id, status);
@@ -249,6 +268,12 @@ def close():
 def forget(path: str):
     """Used after deleting a database file so the schema is created again."""
     _initialised.discard(path)
+
+
+def log_activity(student_id, actor_id, kind: str, text: str):
+    from .timeutil import now_iso
+    run("INSERT INTO activity (student_id, actor_id, kind, text, created_at) VALUES (?, ?, ?, ?, ?)",
+        student_id, actor_id, kind, text, now_iso())
 
 
 def get(sql: str, *params):

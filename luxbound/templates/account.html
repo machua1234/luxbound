@@ -31,4 +31,17 @@
     </form>
   </div>
 </div>
+
+<div class="card" id="notices"><h2>Email notices</h2>
+  <p class="muted">Every notice appears in your portal notifications. Choose which ones are also emailed to {{ g.user.email }}.</p>
+  <form method="post" action="/account/notifications">{{ csrf_field() }}
+    <fieldset class="prefs"><legend class="sr-only">Email me about</legend>
+    {% for kind, label, on in choices %}
+    <label class="check"><input type="checkbox" name="email" value="{{ kind }}" {{ 'checked' if on }}> {{ label }}</label>
+    {% endfor %}
+    </fieldset>
+    {% if mandatory %}<p class="muted" style="margin-top:1rem"><b>Always emailed:</b> {{ mandatory|map(attribute=1)|join('; ') }}.</p>{% endif %}
+    <button class="btn">Save email choices</button>
+  </form>
+</div>
 {% endblock %}

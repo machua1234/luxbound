@@ -48,10 +48,18 @@ Demo password: `luxdev123`
 | Technical Support | Student | `/support/new`: skill, what they were trying to do, error, screenshot, what they tried, linked assignment |
 | Tutor Queue | Tutor / lead | `/queue`: follow-ups (owner, next action, due date), items to verify, items awaiting review, overdue work, open tickets |
 | Cohort Overview | Lead | `/overview`: completion rates, overdue work, unanswered tickets, recurring issues by skill |
+| Tutor workload | Lead | `/workload`: each tutor's students, overdue work, items to verify and review, waiting tickets, follow-ups, and first-reply times over the last 30 days. Move students between tutors |
+| Activity timeline | Tutor / lead | `/students/<id>/timeline`: everything that happened for one student, newest first, filterable |
 
 Submission status and support status are kept separate and shown **side by side** on every student-facing record.
 
 Everyone can open **Your account** (`/account`, from their name in the header) to see their details and tutor, change their password (this signs out their other devices), or sign out other devices.
+
+**Email notices** (on the same page): each person chooses which notices are also emailed. Everything always appears in the portal. Some are always emailed because they carry a deadline or a commitment, or because they're how people sign in: overdue notices, revision requests, catch-up plans, and invites or password resets. Notices someone chose not to receive by email show as *portal only* on their notifications page and on the student record.
+
+**Moving a student to another tutor** (from Workload or the student record) also moves the old tutor's open follow-ups and tickets for that student. The new tutor and the student are both told, and the change is recorded on the timeline.
+
+**The activity timeline** brings together submission status changes, notices sent (with email and read status), tickets, replies, flags and resolutions, catch-up plans, follow-ups, and account events (added, tutor changed, deactivated or reactivated).
 
 ## Managing the cohort in the portal
 
@@ -132,11 +140,13 @@ luxbound/
   imports.py      roster / assignments / Squad status CSV imports
   accounts.py     invites, reset links, deactivate / reactivate
   digest.py       Monday weekly summary for tutors and the lead
+  prefs.py        which notices each person gets by email (some always are)
   auth.py         sessions, passwords, CSRF, who can see what
   db.py           SQLite schema and helpers
   views/          routes for each area
   templates/      Jinja pages
-tests/            pytest: rules engine, end-to-end, management / account / reports / digest
+tests/            pytest: rules engine, end-to-end, management / account / reports / digest,
+                  workload / timeline / email preferences
 ```
 
 ## Privacy

@@ -2,6 +2,7 @@ from flask import Blueprint, flash, g, redirect, render_template, request
 
 from ..auth import COOKIE, hash_password, login_required, verify_password
 from ..db import get, run, tx
+from ..prefs import choices_for, email_prefs, mandatory_for, save_prefs
 from . import form
 
 bp = Blueprint("account", __name__)
@@ -15,8 +16,11 @@ def account():
     cohort = get("SELECT name FROM cohorts WHERE id = ?", g.user["cohort_id"]) if g.user.get("cohort_id") else None
     others = get("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND token != ?",
                  g.user["id"], request.cookies.get(COOKIE, ""))["n"]
+    prefs = email_prefs(g.user["id"])
     return render_template("account.html", active="/account", tutor=tutor, cohort=cohort, others=others,
-                           min_password=MIN_PASSWORD, errors=[])
+                           min_password=MIN_PASSWORD, errors=[],
+                           choices=[(k, label, prefs.get(k, True)) for k, label in choices_for(g.user["role"])],
+                           mandatory=mandatory_for(g.user["role"]))
 
 
 @bp.post("/account/password")
@@ -43,6 +47,14 @@ def change_password():
         run("DELETE FROM sessions WHERE user_id = ? AND token != ?", g.user["id"], token)
     flash("Password changed. Any other devices you were signed in on have been signed out.", "ok")
     return redirect("/account")
+
+
+@bp.post("/account/notifications")
+@login_required
+def notification_prefs():
+    save_prefs(g.user["id"], g.user["role"], set(request.form.getlist("email")))
+    flash("Saved. You’ll still see every notice here in the portal.", "ok")
+    return redirect("/account#notices")
 
 
 @bp.post("/account/sign-out-others")

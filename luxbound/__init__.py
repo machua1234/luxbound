@@ -41,8 +41,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         resp.headers.setdefault("X-Frame-Options", "DENY")
         return resp
 
-    from .views import account, auth as auth_views, lead, manage, reports, staff, student, support
-    for bp in (auth_views.bp, account.bp, manage.bp, reports.bp, lead.bp, staff.bp, support.bp, student.bp):
+    from .views import account, auth as auth_views, lead, manage, reports, staff, student, support, timeline, workload
+    for bp in (auth_views.bp, account.bp, manage.bp, reports.bp, workload.bp, timeline.bp, lead.bp, staff.bp, support.bp, student.bp):
         app.register_blueprint(bp)
 
     @app.get("/")

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% set title = 'Tutor workload' %}
+{% block body %}
+<h1>Tutor workload</h1>
+<p class="sub">What each tutor has open right now, and how quickly they replied to tickets in the last {{ window }} days. Move students between tutors below.</p>
+
+<div class="card"><h2>By tutor</h2>
+{% if rows %}
+<table>
+  <tr><th>Tutor</th><th>Students</th><th>Overdue work</th><th>To verify</th><th>To review</th><th>Tickets waiting</th><th>Follow-ups</th><th>First reply</th></tr>
+  {% for r in rows %}<tr>
+    <td><b>{{ r.t.first_name }} {{ r.t.last_name }}</b>{% if r.stretched %}<br>{{ pill('warn', 'Stretched') }}{% endif %}<br><small>{{ r.t.email }}</small></td>
+    <td>{{ r.students }}</td>
+    <td>{% if r.overdue %}{{ pill('bad', r.overdue) }}{% else %}<span class="muted">0</span>{% endif %}</td>
+    <td>{{ r.verify or '0' }}</td>
+    <td>{{ r.review or '0' }}</td>
+    <td>{% if r.waiting %}{{ pill('bad' if r.flagged else 'warn', r.waiting) }}<br><small>oldest {{ waited(r.oldest, at) }}{% if r.flagged %} · {{ r.flagged }} flagged{% endif %}</small>{% else %}<span class="muted">0</span>{% endif %}</td>
+    <td>{{ r.followups }}{% if r.late %}<br>{{ pill('bad', r.late ~ ' late') }}{% endif %}</td>
+    <td>{% if r.replies %}{{ r.median_h }} h median<br><small>{{ r.in_sla }}% within 1 working day · {{ r.replies }} ticket{{ 's' if r.replies != 1 }}</small>{% else %}<span class="muted">No replies yet</span>{% endif %}</td>
+  </tr>{% endfor %}
+</table>
+<p class="muted"><small>“Stretched” means late follow-ups, much more open work than the other tutors, or more than two students above the average.</small></p>
+{% else %}{{ empty('No active tutors. Add one in Admin → Staff.') }}{% endif %}
+</div>
+
+{% if unassigned %}<div class="card" style="border-color:#fde68a"><h2>No tutor assigned</h2>
+  <p>{% for s in unassigned %}<a href="/students/{{ s.id }}">{{ s.first_name }} {{ s.last_name }}</a>{{ ', ' if not loop.last }}{% endfor %}. Nobody gets catch-up follow-ups for these students until they have a tutor.</p></div>{% endif %}
+
+{% if tutors %}
+<form class="card" method="post" action="/workload/move">{{ csrf_field() }}
+  <h2>Move students</h2>
+  <p class="muted">Tick students, choose a tutor, then move. Open follow-ups and tickets go with them, and the new tutor and the student are both told.</p>
+  <table>
+    <tr><th><input type="checkbox" aria-label="Select all students" onclick="document.querySelectorAll('.pick').forEach(c=>c.checked=this.checked)"></th><th>Student</th><th>Tutor now</th><th>Overdue</th></tr>
+    {% for s in students %}<tr>
+      <td><input class="pick" type="checkbox" name="ids" value="{{ s.id }}" id="mv{{ s.id }}" aria-label="Select {{ s.first_name }} {{ s.last_name }}"></td>
+      <td><label for="mv{{ s.id }}">{{ s.first_name }} {{ s.last_name }}</label></td>
+      <td>{{ names.get(s.tutor_id, '—') }}</td>
+      <td>{% if s.overdue %}{{ pill('bad', s.overdue) }}{% else %}<span class="muted">0</span>{% endif %}</td>
+    </tr>{% endfor %}
+  </table>
+  <div class="row" style="margin-top:1rem">
+    <label for="move-to"><b>Move to</b></label>
+    <select id="move-to" name="tutor_id" style="max-width:240px" required><option value="">Choose a tutor…</option>{% for t in tutors %}<option value="{{ t.id }}">{{ t.first_name }} {{ t.last_name }}</option>{% endfor %}</select>
+    <button class="btn">Move selected</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

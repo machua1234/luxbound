@@ -2,7 +2,7 @@
 from markupsafe import Markup, escape
 
 from .auth import csrf_token
-from .timeutil import fmt, relative, waited
+from .timeutil import fmt, fmt_date, fmt_time, relative, waited
 
 
 def csrf_field():
@@ -55,4 +55,4 @@ def cap(value):
 
 GLOBALS = dict(csrf_field=csrf_field, pill=pill, due=due, ticket_pill=ticket_pill, empty=empty, stat=stat, bar=bar,
                fmt=fmt, relative=relative, waited=waited)
-FILTERS = dict(nl2br=nl2br, fmt=fmt, cap=cap)
+FILTERS = dict(nl2br=nl2br, fmt=fmt, cap=cap, fmt_day=fmt_date, fmt_clock=fmt_time)

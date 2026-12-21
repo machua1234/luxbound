@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% set title = name ~ ' · timeline' %}
+{% block body %}
+<p><a href="/students/{{ s.id }}">← {{ name }}</a></p>
+<h1>{{ name }}: activity timeline</h1>
+<p class="sub">Everything that has happened for {{ s.first_name }}, newest first: submission status changes, notices sent, support tickets, catch-up plans and follow-ups.</p>
+
+<nav class="tabs" aria-label="Filter timeline">{% for key, label in filters %}<a href="?show={{ key }}" class="{{ 'on' if show == key }}"{% if show == key %} aria-current="page"{% endif %}>{{ label }} <span class="n">{{ counts[key] }}</span></a>{% endfor %}</nav>
+
+<div class="card">
+{% if events %}
+<ol class="timeline">
+{% set ns = namespace(day='') %}
+{% for e in events %}
+  {% set day = e.at|fmt_day %}
+  {% if day != ns.day %}{% set ns.day = day %}<li class="day"><h2>{{ day }}</h2></li>{% endif %}
+  <li class="ev {{ e.tone }}">
+    <span class="ic" aria-hidden="true">{{ e.icon }}</span>
+    <div>
+      <div class="t">{% if e.link %}<a href="{{ e.link }}">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}</div>
+      {% if e.detail %}<div class="muted">{{ e.detail }}</div>{% endif %}
+      <small><time datetime="{{ e.at }}">{{ e.at|fmt_clock }}</time>{% if e.who %} · {{ e.who }}{% endif %}</small>
+    </div>
+  </li>
+{% endfor %}
+</ol>
+{% if total > events|length %}<p class="muted">Showing the latest {{ events|length }} of {{ total }}.</p>{% endif %}
+{% else %}{{ empty('Nothing here yet.') }}{% endif %}
+</div>
+{% endblock %}

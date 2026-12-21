@@ -2,6 +2,7 @@
 import os
 
 from .db import get, run
+from .prefs import wants_email
 from .mailer import send_mail, transport_name
 from .timeutil import now_iso
 
@@ -39,6 +40,9 @@ def notify(user_id, kind, title, body, link=None, dedupe_key=None, email=True, e
 
     if not email:
         run("UPDATE notifications SET email_status = 'skipped' WHERE id = ?", nid)
+        return nid
+    if not wants_email(user_id, kind):
+        run("UPDATE notifications SET email_status = 'portal_only' WHERE id = ?", nid)
         return nid
 
     subject = email_subject or title
