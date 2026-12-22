@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% set title = 'Cohorts' %}
+{% block body %}
+<p><a href="/admin">← Admin</a></p>
+<h1>Cohorts</h1>
+<p class="sub">Run more than one cohort at a time. Staff pick which cohort they’re looking at in the switcher at the top right. Archive a cohort when it finishes. Its students can still sign in and see their record, but there are no more reminders or flags, and nothing can be changed.</p>
+
+<div class="card"><h2>All cohorts</h2>
+{% if rows %}<table>
+  <tr><th>Cohort</th><th>Students</th><th>Assignments</th><th>Live classes</th><th>Deadlines</th><th></th></tr>
+  {% for c in rows %}<tr>
+    <td><b>{{ c.name }}</b> {{ pill('neutral', 'Archived ' ~ (c.archived_at|fmt_day)) if c.status == 'archived' else pill('good', 'Active') }}
+      <details class="inline-details"><summary class="link-like">Rename</summary>
+        <form method="post" action="/admin/cohorts/{{ c.id }}/rename" class="row" style="margin-top:.4rem">{{ csrf_field() }}
+          <label class="sr-only" for="rn{{ c.id }}">New name</label><input id="rn{{ c.id }}" type="text" name="name" value="{{ c.name }}" required maxlength="80" style="max-width:200px">
+          <button class="btn sm ghost">Save</button></form></details></td>
+    <td>{{ c.students }}</td><td>{{ c.assignments }}</td><td>{{ c.classes }}</td>
+    <td>{% if c.first_due %}{{ c.first_due|fmt_day }} → {{ c.last_due|fmt_day }}{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td class="actions">
+      {% if c.status == 'archived' %}
+      <form method="post" action="/admin/cohorts/{{ c.id }}/reopen" class="inline">{{ csrf_field() }}<button class="btn sm ghost">Reopen</button></form>
+      {% else %}
+      <details class="inline-details"><summary class="btn sm ghost">Archive…</summary>
+        <form method="post" action="/admin/cohorts/{{ c.id }}/archive" class="stack">{{ csrf_field() }}
+          <p class="muted" style="margin:0">Stops reminders and flags, closes open follow-ups and cancels upcoming office hours for {{ c.name }}. You can reopen it later.</p>
+          <label>Type <b>{{ c.name }}</b> to confirm<input type="text" name="confirm" required autocomplete="off"></label>
+          <button class="btn sm warn">Archive {{ c.name }}</button></form></details>
+      {% endif %}</td>
+  </tr>{% endfor %}
+</table>{% else %}{{ empty('No cohorts yet.') }}{% endif %}
+</div>
+
+<form class="card stack" method="post" action="/admin/cohorts/new">{{ csrf_field() }}
+  <h2>Start a new cohort</h2>
+  <p class="muted" style="margin:0">Copy an earlier cohort’s assignments and live classes, moved so the first one lands on the date you choose. The time of day and the gaps between items stay the same. Students aren’t copied; import the new roster in Admin afterwards.</p>
+  <div class="grid g2">
+    <label>Name<input type="text" name="name" value="{{ suggested }}" required maxlength="80" placeholder="Cohort 10"></label>
+    <label>Copy from<select name="source_id"><option value="">Nothing, start empty</option>
+      {% for c in rows %}<option value="{{ c.id }}"{% if source and c.id == source.id %} selected{% endif %}>{{ c.name }} ({{ c.assignments }} assignments, {{ c.classes }} classes)</option>{% endfor %}</select></label>
+  </div>
+  <div class="grid g2">
+    <label>First deadline or live class on <small>{% if first %}({{ source.name }}’s was {{ first.strftime('%A') }} {{ first.day }} {{ first.strftime('%b %Y') }}){% endif %}</small>
+      <input type="date" name="start" value="{{ default_start }}"></label>
+    <label class="check" style="align-self:end"><input type="checkbox" name="classes" value="1" checked> Copy live classes too</label>
+  </div>
+  <div class="grid g2">
+    <label>In Squad links, replace <small>(optional)</small><input type="text" name="link_from" placeholder="cohort-9"></label>
+    <label>with<input type="text" name="link_to" placeholder="cohort-10"></label>
+  </div>
+  <div class="form-actions"><button class="btn">Create cohort</button></div>
+</form>
+{% endblock %}

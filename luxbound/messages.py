@@ -174,3 +174,16 @@ def office_hours_no_show(b):
                   title="We missed you at office hours",
                   body=f"{b['tutor_first']} was ready for your slot on {fmt(b['starts_at'])} but you weren’t there. "
                        "Book another time when you can, and cancel in the portal if plans change, so the slot can go to someone else.")
+
+
+# ── Weekly check-in ─────────────────────────────────────────────────────────────────────
+
+def checkin_ask(student, week):
+    return notify(student["id"], "checkin", dedupe_key=f"checkin-ask:{week}:{student['id']}", link="/checkin",
+                  title="How’s your week going? 30-second check-in",
+                  body="Tell your tutor how confident you feel this week and whether anything is getting in the way. "
+                       "It’s private to you and your tutor.",
+                  email_subject="How’s your week going?",
+                  email_body=f"Hi {student['first_name']},\n\nYou haven’t done this week’s check-in yet. It takes 30 seconds: "
+                             "how confident you feel, roughly how much time you had, and anything getting in the way.\n\n"
+                             "Only you and your tutor see it.")

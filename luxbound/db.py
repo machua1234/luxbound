@@ -10,7 +10,9 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS cohorts (
   id INTEGER PRIMARY KEY,
   name TEXT UNIQUE NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),  -- archived = finished, read-only
+  archived_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -308,6 +310,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_booking_slot ON bookings(slot_id) WHERE st
 CREATE INDEX IF NOT EXISTS idx_booking_student ON bookings(student_id);
 CREATE INDEX IF NOT EXISTS idx_slots_tutor ON office_slots(tutor_id, starts_at);
 
+-- Weekly check-in: a 30-second pulse from each student (one per week, Monday to Sunday EAT)
+CREATE TABLE IF NOT EXISTS checkins (
+  id INTEGER PRIMARY KEY,
+  student_id INTEGER NOT NULL REFERENCES users(id),
+  week TEXT NOT NULL,                  -- Monday of the week, YYYY-MM-DD (EAT)
+  confidence INTEGER NOT NULL CHECK (confidence BETWEEN 1 AND 5),
+  hours TEXT,                          -- rough study time this week
+  blockers TEXT,
+  wants_contact INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  UNIQUE (student_id, week)
+);
+-- How helpful a student found the support on a resolved ticket
+CREATE TABLE IF NOT EXISTS ticket_feedback (
+  ticket_id INTEGER PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,
+  student_id INTEGER NOT NULL REFERENCES users(id),
+  rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  comment TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_checkins_week ON checkins(week);
 CREATE INDEX IF NOT EXISTS idx_sub_student ON submissions(student_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_student ON attendance(student_id);
 CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(key, at);
@@ -344,10 +368,25 @@ def conn() -> sqlite3.Connection:
         with _init_lock:
             if path not in _initialised:
                 c.execute("PRAGMA journal_mode = WAL")
+                _migrate(c)
                 c.executescript(SCHEMA)
                 _initialised.add(path)
         _local.conn, _local.path = c, path
     return c
+
+
+# Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS won't add them to an existing database.
+COLUMNS = [
+    ("cohorts", "status", "TEXT NOT NULL DEFAULT 'active'"),
+    ("cohorts", "archived_at", "TEXT"),
+]
+
+
+def _migrate(c):
+    for table, column, ddl in COLUMNS:
+        cols = c.execute(f"PRAGMA table_info({table})").fetchall()
+        if cols and column not in {col["name"] for col in cols}:
+            c.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
 
 def close():

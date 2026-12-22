@@ -49,6 +49,16 @@
     {{ charts.flags }}
     {{ numbers(flag_kinds|map(attribute=1)|list, tables.flags) }}
   </div>
+  <div class="card"><h2>Weekly check-ins</h2>
+    <p class="muted">Of the students who checked in, the share feeling confident (4 or 5 out of 5).</p>
+    {{ charts.pulse }}
+    {{ numbers(['Check-ins', 'Response %', 'Average', 'Confident %', 'Asked for contact'], tables.pulse) }}
+  </div>
+  <div class="card"><h2>How students rated ticket help</h2>
+    <p class="muted">Share of ratings at 4 or 5 out of 5, by the week they were given.</p>
+    {{ charts.ratings }}
+    {{ numbers(['Ratings', 'Average', 'Helpful %'], tables.ratings) }}
+  </div>
   <div class="card"><h2>Office hours</h2>
     <p class="legend"><span><i class="sw c-good"></i>Attended</span><span><i class="sw c-bad"></i>Didn’t come</span></p>
     {{ charts.office }}

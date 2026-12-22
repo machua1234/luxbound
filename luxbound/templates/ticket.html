@@ -42,6 +42,14 @@
 {% if is_owner %}<a class="btn ghost" href="/office-hours?ticket={{ t.id }}">Easier to talk it through? Book office hours</a>{% endif %}</div>
 {% else %}
 <p class="muted">Resolved {{ t.resolved_at|fmt }}. {% if is_owner %}Still stuck? <a href="/support/new">Open a new ticket</a>.{% endif %}</p>
+{% if feedback %}<p class="muted">{{ 'You' if is_owner else 'The student' }} rated the help {{ pill('good' if feedback.rating >= 4 else 'warn' if feedback.rating == 3 else 'bad', feedback.rating ~ '/5') }}{% if feedback.comment %}: “{{ feedback.comment }}”{% endif %}</p>
+{% elif is_owner and t.first_reply_at %}
+<form class="card stack" method="post" action="/support/{{ t.id }}/rate">{{ csrf_field() }}
+  <fieldset class="scale"><legend><b>How helpful was the support on this ticket?</b></legend>
+    <div class="row">{% for n, word in [(1, 'Not at all'), (2, 'A little'), (3, 'OK'), (4, 'Helpful'), (5, 'Very helpful')] %}<label class="slot"><input type="radio" name="rating" value="{{ n }}" required><span>{{ n }} · {{ word }}</span></label>{% endfor %}</div></fieldset>
+  <label>Anything we could do better? <small>(optional)</small><input type="text" name="comment" maxlength="1000"></label>
+  <div class="form-actions"><button class="btn sm">Send rating</button></div>
+</form>{% endif %}
 {% endif %}
 
 {% if tutors %}

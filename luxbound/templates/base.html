@@ -16,6 +16,14 @@
   <a class="brand" href="/"><span class="logo">L</span><span>LuxDevHQ <b>Progress & Support</b></span></a>
   <nav aria-label="Main">{% for href, label in nav[g.user.role] %}<a href="{{ href }}" class="{{ 'on' if active == href }}"{% if active == href %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
   <div class="me">
+    {% if g.cohorts and g.cohorts|length > 1 %}
+    <form method="post" action="/cohort/view" class="cohort-switch">{{ csrf_field() }}<input type="hidden" name="back" value="{{ request.full_path.rstrip('?') }}">
+      <label for="cohort-switch" class="sr-only">Cohort shown</label>
+      <select id="cohort-switch" name="cohort" onchange="this.form.submit()">
+        <option value="">All active cohorts</option>
+        {% for c in g.cohorts %}<option value="{{ c.id }}"{% if g.cohort and g.cohort.id == c.id %} selected{% endif %}>{{ c.name }}{{ ' (archived)' if c.status == 'archived' }}</option>{% endfor %}
+      </select><noscript><button class="btn sm ghost">Show</button></noscript></form>
+    {% endif %}
     <a href="/notifications" class="bell {{ 'has' if g.unread }}" title="Notifications" aria-label="Notifications{% if g.unread %}, {{ g.unread }} unread{% endif %}"{% if active == '/notifications' %} aria-current="page"{% endif %}><span aria-hidden="true">🔔</span>{% if g.unread %}<span class="count" aria-hidden="true">{{ g.unread }}</span>{% endif %}</a>
     <a class="who" href="/account" title="Your account"{% if active == '/account' %} aria-current="page"{% endif %}>{{ g.user.first_name }} · {{ {'lead': 'Cohort lead', 'tutor': 'Tutor'}.get(g.user.role, 'Student') }}</a>
     <form method="post" action="/logout">{{ csrf_field() }}<button class="link">Sign out</button></form>
@@ -23,6 +31,8 @@
 </header>
 {% endif %}
 <main id="main" tabindex="-1" class="{{ 'bare' if bare }}">
+{% if g.cohort_archived %}<div class="flash info" role="status">{{ g.student_cohort.name }} has finished. This is your read-only record. Thank you for being part of it.</div>{% endif %}
+{% if g.cohort and g.cohort.status == 'archived' and g.user.role != 'student' %}<div class="flash info" role="status">You’re looking at {{ g.cohort.name }}, which is archived and read-only. Switch cohorts at the top right.</div>{% endif %}
 {% for category, text in get_flashed_messages(with_categories=true) %}<div class="flash {{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ text }}</div>{% endfor %}
 {% block body %}{% endblock %}
 </main>

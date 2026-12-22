@@ -87,7 +87,8 @@ def audit_staff_writes(response):
     """after_request: every successful change a tutor or lead makes is recorded, with secrets left out."""
     user = getattr(g, "user", None)
     if (request.method == "POST" and user and user["role"] in ("tutor", "lead") and response.status_code < 400
-            and request.endpoint and not request.endpoint.startswith(("auth.", "account."))):
+            and request.endpoint and not request.endpoint.startswith(("auth.", "account."))
+            and request.endpoint != "lead.switch_cohort"):  # just a view preference
         try:
             audit(request.endpoint, request.path, _form_summary())
         except Exception:  # noqa: BLE001 — never break a request because auditing failed

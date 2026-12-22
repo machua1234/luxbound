@@ -2,6 +2,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .. import messages as msg
 from ..auth import can_see_student, role_required
+from ..cohorts import in_view_sql
 from ..db import all_, get, run, tx
 from ..rules import close_followups, create_followup, run_rules, student_name
 from ..status import SUBMITTED, SUBMISSION_STATUSES, derive
@@ -13,22 +14,25 @@ bp = Blueprint("staff", __name__)
 staff_only = role_required("tutor", "lead")
 
 
-def my_students(user, include_inactive=False):
+def my_students(user, include_inactive=False, in_view=True):
+    """The tutor's students (everyone, for the lead). in_view: only cohorts picked in the cohort switcher."""
+    cohort_sql, cohort_params = in_view_sql("u.cohort_id") if in_view else ("1 = 1", [])
     base = f"""SELECT u.*, t.first_name AS tutor_first FROM users u LEFT JOIN users t ON t.id = u.tutor_id
-              WHERE u.role = 'student' {'' if include_inactive else 'AND u.active = 1'}"""
+              WHERE u.role = 'student' {'' if include_inactive else 'AND u.active = 1'} AND {cohort_sql}"""
     if user["role"] == "lead":
-        return all_(base + " ORDER BY u.first_name")
-    return all_(base + " AND u.tutor_id = ? ORDER BY u.first_name", user["id"])
+        return all_(base + " ORDER BY u.first_name", *cohort_params)
+    return all_(base + " AND u.tutor_id = ? ORDER BY u.first_name", *cohort_params, user["id"])
 
 
 def scoped_submissions(user, at=None):
     at = at or utcnow()
     tutor_only = user["role"] == "tutor"
+    cohort_sql, cohort_params = in_view_sql("a.cohort_id")
     rows = all_(f"""
-        SELECT s.*, a.title, a.kind, a.due_at, a.deliverables, a.required, u.first_name, u.last_name, u.tutor_id
+        SELECT s.*, a.title, a.kind, a.due_at, a.deliverables, a.required, a.cohort_id, u.first_name, u.last_name, u.tutor_id
         FROM submissions s JOIN assignments a ON a.id = s.assignment_id JOIN users u ON u.id = s.student_id
-        WHERE a.required = 1 AND u.active = 1 {'AND u.tutor_id = ?' if tutor_only else ''}
-        ORDER BY COALESCE(s.due_override_at, a.due_at)""", *([user["id"]] if tutor_only else []))
+        WHERE a.required = 1 AND u.active = 1 AND {cohort_sql} {'AND u.tutor_id = ?' if tutor_only else ''}
+        ORDER BY COALESCE(s.due_override_at, a.due_at)""", *cohort_params, *([user["id"]] if tutor_only else []))
     for r in rows:
         r["d"] = derive(r, at)
     return rows
@@ -41,18 +45,20 @@ def queue():
     at = utcnow()
     owner = request.args.get("owner", "me") if g.user["role"] == "lead" else "me"
     mine = owner == "me"
+    s_sql, s_params = in_view_sql("s.cohort_id")
     followups = all_(f"""
         SELECT f.*, o.first_name AS owner_first, s.first_name AS s_first, s.last_name AS s_last
         FROM followups f JOIN users o ON o.id = f.owner_id LEFT JOIN users s ON s.id = f.student_id
-        WHERE f.status = 'open' {'AND f.owner_id = ?' if mine else ''} ORDER BY f.due_at""", *([g.user["id"]] if mine else []))
+        WHERE f.status = 'open' AND (f.student_id IS NULL OR {s_sql}) {'AND f.owner_id = ?' if mine else ''}
+        ORDER BY f.due_at""", *s_params, *([g.user["id"]] if mine else []))
     for f in followups:
         f["late"] = parse(f["due_at"]) < at
     subs = scoped_submissions(g.user, at)
     tutor_only = g.user["role"] == "tutor"
     tickets = all_(f"""
         SELECT t.*, s.first_name, s.last_name FROM tickets t JOIN users s ON s.id = t.student_id
-        WHERE t.status = 'awaiting_tutor' {'AND (t.assignee_id = ? OR s.tutor_id = ?)' if tutor_only else ''}
-        ORDER BY t.awaiting_since""", *([g.user["id"], g.user["id"]] if tutor_only else []))
+        WHERE t.status = 'awaiting_tutor' AND {s_sql} {'AND (t.assignee_id = ? OR s.tutor_id = ?)' if tutor_only else ''}
+        ORDER BY t.awaiting_since""", *s_params, *([g.user["id"], g.user["id"]] if tutor_only else []))
     return render_template(
         "queue.html", active="/queue", at=at, owner=owner, followups=followups, tickets=tickets,
         verify=[s for s in subs if s["status"] == "student_claimed" or s["d"]["needs_confirm"]],
@@ -84,12 +90,14 @@ def students():
     show_all = g.user["role"] == "lead" and request.args.get("show") == "all"
     from .attendance import rates_by_student
     rates = rates_by_student()
+    from ..checkins import latest_by_student
+    pulse = latest_by_student()
     rows = []
     for u in my_students(g.user, include_inactive=show_all):
         mine = [s for s in subs if s["student_id"] == u["id"]]
         past_due = [s for s in mine if s["d"]["past"]]
         rows.append(dict(
-            u=u, t=open_tickets.get(u["id"]), past_due=len(past_due), attendance=rates.get(u["id"]),
+            u=u, t=open_tickets.get(u["id"]), past_due=len(past_due), attendance=rates.get(u["id"]), pulse=pulse.get(u["id"]),
             done=sum(1 for s in past_due if s["status"] in SUBMITTED),
             overdue=sum(1 for s in mine if s["d"]["overdue"]),
             unchecked=sum(1 for s in mine if s["d"]["needs_confirm"]),
@@ -123,7 +131,13 @@ def student(student_id):
         notices=all_("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 12", student_id),
         tutors=all_("SELECT * FROM users WHERE role = 'tutor' AND active = 1 ORDER BY first_name") if g.user["role"] == "lead" else [],
         attendance=attendance_summary(student_id), office=office_summary(student_id, at),
+        checkins=checkin_history(student_id),
     )
+
+
+def checkin_history(student_id):
+    from ..checkins import history
+    return history(student_id, 6)
 
 
 def office_summary(student_id, at):
@@ -211,7 +225,9 @@ def assignments():
     at = utcnow()
     subs = scoped_submissions(g.user, at)
     rows = []
-    for a in all_("SELECT a.*, c.name AS cohort FROM assignments a JOIN cohorts c ON c.id = a.cohort_id ORDER BY a.due_at DESC"):
+    a_sql, a_params = in_view_sql("a.cohort_id")
+    for a in all_(f"""SELECT a.*, c.name AS cohort FROM assignments a JOIN cohorts c ON c.id = a.cohort_id
+                      WHERE {a_sql} ORDER BY a.due_at DESC""", *a_params):
         mine = [s for s in subs if s["assignment_id"] == a["id"]]
         rows.append(dict(a=a, total=len(mine), submitted=sum(1 for s in mine if s["status"] in SUBMITTED),
                          verify=sum(1 for s in mine if s["d"]["needs_confirm"] or s["status"] == "student_claimed"),

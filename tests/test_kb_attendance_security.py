@@ -81,7 +81,7 @@ def test_two_missed_classes_flag_the_tutor_and_tell_the_student(app, users):
 
 def test_tutor_marks_attendance_and_attending_closes_the_check_in(app, users):
     lead, mercy, grace = users["lead"], user_id("mercy@students.test"), user_id("grace@students.test")
-    cohort = q("SELECT id FROM cohorts LIMIT 1")["id"]
+    cohort = q("SELECT id FROM cohorts WHERE name = 'Cohort 9'")["id"]
     lead.post("/attendance/new", {"cohort_id": cohort, "code": "w12 live", "title": "Week 12 live class",
                                   "held_at": local_in(-2, "18:00")}, "/attendance")
     s = q("SELECT * FROM class_sessions WHERE code = 'W12-LIVE'")
@@ -98,7 +98,7 @@ def test_tutor_marks_attendance_and_attending_closes_the_check_in(app, users):
 
 def test_squad_attendance_import(app, users):
     lead = users["lead"]
-    cohort = q("SELECT id FROM cohorts LIMIT 1")["id"]
+    cohort = q("SELECT id FROM cohorts WHERE name = 'Cohort 9'")["id"]
     w12_date, w13_date = local_in(-2, "18:00").replace("T", " "), local_in(-1, "18:00").replace("T", " ")
     csv_text = ("email,session_code,session_date,session_title,status\n"
                 f"achieng@students.test,W13-LIVE,{w13_date},Week 13 live class,present\n"

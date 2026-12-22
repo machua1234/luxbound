@@ -39,6 +39,7 @@ Demo password: `luxdev123`
 | Cohort lead | `lead@luxdevhq.test` |
 | Tutors | `david@luxdevhq.test`, `wanjiru@luxdevhq.test` |
 | Students | `achieng@students.test` (overdue item, open ticket), `kevin@…` (2 overdue → catch-up), `faith@…` (revision), `daniel@…` (project overdue), `grace@…`, `samuel@…`, `mercy@…`, `ian@students.test` |
+| Archived Cohort 8 | `brian@students.test`, `lucy@…`, `peter@…` (read-only) |
 
 ## Portal areas
 
@@ -53,6 +54,8 @@ Demo password: `luxdev123`
 | Attendance | Tutor / lead | `/attendance`: live classes from Squad, with tutors confirming who attended |
 | Activity timeline | Tutor / lead | `/students/<id>/timeline`: everything that happened for one student, newest first, filterable |
 | Office hours | Everyone | `/office-hours`: tutors publish 1:1 slots, students book one with their own tutor (optionally about a ticket or catch-up plan), and tutors mark who came |
+| Weekly check-in | Student | `/checkin` and a card on My Progress: confidence (1–5), time available, anything in the way, and “I'd like my tutor to get in touch”. Tutors see it on the student record and the Students list |
+| Cohorts | Lead | `/admin/cohorts`: start the next cohort from an earlier one, rename, archive and reopen. Staff pick the cohort they're looking at in the header |
 | Trends | Tutor / lead | `/trends`: week by week, the share of required work submitted, live class attendance, first tutor replies within one working day, tickets raised, early-warning flags and office hours. Tutors see their own students; the lead can filter by cohort and tutor. CSV download |
 
 Submission status and support status are kept separate and shown **side by side** on every student-facing record.
@@ -101,6 +104,9 @@ Rules run every 15 minutes (`RULES_INTERVAL_MIN`) and after every status change.
 | Missed 2 live classes in a row (`MISSED_CLASSES_THRESHOLD`; excused ones don't count) | Check-in follow-up for the tutor, and a private “we missed you” notice pointing to the recordings. Closed automatically when the student next attends |
 | Office hours booking starts in 2 hours | Reminder to the student (unless they booked inside those 2 hours) |
 | Booked office hours ended over an hour ago and nobody marked them | Follow-up for the tutor to mark attended or didn't come. A no-show gets a private note asking them to cancel next time |
+| Weekly check-in at confidence 1–2, or the student asks to be contacted | Follow-up for the tutor to reach out within a working day |
+| No check-in for two weeks in a row (after the Thursday 16:00 EAT reminder) | Follow-up for the tutor to send a personal message. Closed when the student checks in |
+| Student rates the help on a resolved ticket 1–2 out of 5 | Follow-up for the cohort lead to read the thread and follow up with the student and tutor |
 | Tutor requests a revision | Message listing the exact missing deliverables and the resubmission deadline |
 
 The deadline used for reminders is `due_override_at` (approved extension, resubmission, or catch-up date) if one is set, otherwise the original. Students added mid-cohort aren't chased for deadlines that passed before they joined. All notice wording is in `luxbound/messages.py`.
@@ -135,6 +141,7 @@ Copy `.env.example` to `.env` and fill it in. `python -m luxbound` reads it auto
 | `TRUST_PROXY` | false | `true` behind one HTTPS reverse proxy, so the real client IP and scheme are used |
 | `BACKUP_DIR` / `BACKUP_KEEP` | `data/backups` / 14 | |
 | `AUDIT_KEEP_DAYS` | 365 | |
+| `WEEKLY_CHECKINS` | on | `off` stops the Thursday check-in reminder and the silent-weeks follow-up |
 | `WEEKLY_DIGEST` | on | `off` stops the Monday summary for tutors and the lead |
 | `FLASK_ENV=production` | | Hides the demo accounts on the login page |
 
@@ -155,6 +162,8 @@ luxbound/
   prefs.py        which notices each person gets by email (some always are)
   kb.py           help article search and suggestions
   officehours.py  office hours slots, bookings, reminders, no-shows, calendar files
+  cohorts.py      cohort switcher, copying a cohort, archiving (read-only)
+  checkins.py     weekly check-ins and ticket ratings, and their follow-ups
   trends.py       week-by-week figures and the SVG charts
   security.py     sign-in limits, audit log, production readiness check
   backup.py       nightly / on-demand SQLite backups
@@ -164,8 +173,27 @@ luxbound/
   templates/      Jinja pages
 tests/            pytest: rules engine, end-to-end, management / account / reports / digest,
                   workload / timeline / email preferences, help articles / attendance / security,
-                  office hours / trends
+                  office hours / trends, cohorts / check-ins
 ```
+
+## Several cohorts
+
+Each cohort has its own students, assignments and live classes. Staff choose what they see with the cohort switcher in the header. By default it's **All active cohorts**, and the choice is remembered in that browser. Pages that show a single cohort (Overview, Attendance) use the switcher's cohort, or the newest active one.
+
+**Starting the next cohort.** In **Admin → Cohorts**, choose the cohort to copy and the date of its first deadline or live class. Every assignment and class moves by the same number of days, keeping its time of day and the gaps between items. You can also replace text in the Squad links (for example `cohort-9` → `cohort-10`). Then import the new roster in Admin.
+
+**Archiving a finished cohort.** Type its name to confirm. Archiving:
+- stops reminders, flags, check-in nudges and the weekly summary for that cohort
+- closes its open follow-ups and cancels its upcoming office hours
+- makes its records read-only for staff and students
+
+Students can still sign in to see their record. Archived cohorts are hidden from staff lists until picked in the switcher, and **Reopen** undoes archiving.
+
+## Weekly check-ins and ticket ratings
+
+Each week (Monday to Sunday, EAT) students get a 30-second check-in on My Progress. Anyone who hasn't done it gets one reminder from Thursday 16:00 EAT; set `WEEKLY_CHECKINS=off` to turn this off. Low confidence, a request for contact, or two silent weeks each create a follow-up for the tutor (see the rules above). Check-ins appear on the student record, the Students list, the timeline and Trends.
+
+When a ticket is resolved after a tutor has replied, the student can rate the help from 1 to 5, with an optional comment. Ratings show on the ticket, in **Workload** (average per tutor) and in Trends. A rating of 1 or 2 goes to the cohort lead.
 
 ## Office hours
 

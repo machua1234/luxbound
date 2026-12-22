@@ -37,6 +37,12 @@
     {{ section('Approved', groups.done, 'Nothing approved yet.') }}
   </div>
 </div>
+{% if checkin_on %}{% if not checkin %}
+<div class="card checkin-card"><h2>Weekly check-in <small class="muted">· 30 seconds</small></h2>
+  {% set current = none %}{% set back = '/progress' %}{% include "_checkin_form.html" %}</div>
+{% else %}
+<p class="checkin-done">✓ This week’s check-in: <b>{{ checkin.confidence }}/5 · {{ levels[checkin.confidence] }}</b> <a href="/checkin">Change</a></p>
+{% endif %}{% endif %}
 {% if office.upcoming %}
 <div class="card"><h2>Office hours</h2>
   {% for b in office.upcoming %}<p style="margin:.25rem 0"><b>{{ b.starts_at|fmt }}</b> with {{ b.tutor_first }} · {{ b.topic }}</p>{% endfor %}

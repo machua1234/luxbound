@@ -1,0 +1,13 @@
+<form method="post" action="/checkin" class="stack checkin-form">{{ csrf_field() }}<input type="hidden" name="back" value="{{ back }}">
+  <fieldset class="scale"><legend><b>How confident do you feel about the course this week?</b></legend>
+    <div class="row">{% for n, word in levels.items() %}<label class="slot"><input type="radio" name="confidence" value="{{ n }}" required{% if current and current.confidence == n %} checked{% endif %}><span>{{ n }} · {{ word }}</span></label>{% endfor %}</div>
+  </fieldset>
+  <div class="grid g2">
+    <label>Time you had for the course this week <small>(optional)</small><select name="hours"><option value="">Choose…</option>
+      {% for h in hours %}<option{% if current and current.hours == h %} selected{% endif %}>{{ h }}</option>{% endfor %}</select></label>
+    <label class="check" style="align-self:end"><input type="checkbox" name="contact" value="1"{% if current and current.wants_contact %} checked{% endif %}> I’d like my tutor to get in touch</label>
+  </div>
+  <label>Anything getting in the way? <small>(optional; technical, time, personal, anything)</small>
+    <textarea name="blockers" maxlength="1000" rows="2">{{ current.blockers if current and current.blockers }}</textarea></label>
+  <div class="form-actions"><button class="btn">{{ 'Update check-in' if current else 'Send check-in' }}</button></div>
+</form>

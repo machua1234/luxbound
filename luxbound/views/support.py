@@ -5,6 +5,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .. import messages as msg
 from .. import upload_dir
+from ..cohorts import in_view_sql
 from ..auth import can_see_ticket, is_staff, login_required
 from ..db import all_, get, leads_for, run
 from ..rules import close_followups, create_followup
@@ -36,6 +37,10 @@ def visible_tickets(user, status):
     if user["role"] == "tutor":
         where.append("(t.assignee_id = ? OR s.tutor_id = ?)")
         params += [user["id"], user["id"]]
+    if user["role"] != "student":
+        sql, ids = in_view_sql("t.cohort_id")
+        where.append(sql)
+        params += ids
     if status == "open":
         where.append("t.status != 'resolved'")
     elif status in TICKET_STATUSES:
@@ -149,7 +154,24 @@ def ticket(tid):
         assignee=get("SELECT * FROM users WHERE id = ?", t["assignee_id"]) if t["assignee_id"] else None,
         tutors=all_("SELECT * FROM users WHERE role IN ('tutor','lead') AND active = 1 ORDER BY first_name")
                if g.user["role"] == "lead" else [],
+        feedback=get("SELECT * FROM ticket_feedback WHERE ticket_id = ?", t["id"]),
     )
+
+
+@bp.post("/support/<int:tid>/rate")
+@login_required
+def rate(tid):
+    from ..checkins import rate_ticket
+    t = visible_ticket(tid)
+    if t["student_id"] != g.user["id"] or t["status"] != "resolved" or not t["first_reply_at"]:
+        abort(404)
+    try:
+        rating = rate_ticket(t, g.user, request.form.get("rating", type=int), form("comment"))
+    except ValueError as err:
+        flash(str(err), "error")
+        return redirect(f"/support/{tid}")
+    flash("Thanks for the rating." + (" The cohort lead will look at what went wrong." if rating <= 2 else ""), "ok")
+    return redirect(f"/support/{tid}")
 
 
 @bp.post("/support/<int:tid>/reply")

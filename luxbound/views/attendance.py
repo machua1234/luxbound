@@ -4,6 +4,7 @@ import re
 from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from ..auth import role_required
+from ..cohorts import default_cohort_id, is_archived
 from ..db import all_, get, run, tx
 from ..imports import _record_attendance
 from ..rules import run_rules
@@ -39,9 +40,9 @@ def rates_by_student():
 @bp.get("/attendance")
 @staff_only
 def index():
-    cohorts = all_("SELECT * FROM cohorts ORDER BY id DESC")
-    cohort_id = request.args.get("cohort", type=int) or (cohorts[0]["id"] if cohorts else None)
-    mine = [s["id"] for s in my_students(g.user)]
+    cohorts = all_("SELECT * FROM cohorts ORDER BY status = 'archived', id DESC")
+    cohort_id = default_cohort_id(request.args.get("cohort", type=int))
+    mine = [s["id"] for s in my_students(g.user, in_view=False) if s["cohort_id"] == cohort_id]
     sessions = all_("SELECT * FROM class_sessions WHERE cohort_id = ? ORDER BY held_at DESC", cohort_id)
     marks = all_(f"""SELECT a.* FROM attendance a JOIN class_sessions cs ON cs.id = a.session_id
                      WHERE cs.cohort_id = ? AND a.student_id IN ({','.join('?' * len(mine)) or 'NULL'})""", cohort_id, *mine)
@@ -60,6 +61,9 @@ def create():
     code = re.sub(r"\s+", "-", form("code").upper())
     title, held = form("title"), from_local_input(request.form.get("held_at"))
     squad = form("squad_url")
+    if cohort and cohort["status"] == "archived":
+        flash(f"{cohort['name']} is archived. Reopen it in Admin → Cohorts to add classes.", "error")
+        return redirect("/attendance")
     if not cohort or not code or not title or not held:
         flash("Give the class a code, a title and a date and time.", "error")
         return redirect("/attendance")
@@ -86,7 +90,7 @@ def load_session(sid):
 @staff_only
 def session(sid):
     s = load_session(sid)
-    students = [u for u in my_students(g.user) if u["cohort_id"] == s["cohort_id"]]
+    students = [u for u in my_students(g.user, in_view=False) if u["cohort_id"] == s["cohort_id"]]
     marks = {m["student_id"]: m for m in all_("SELECT * FROM attendance WHERE session_id = ?", sid)}
     for u in students:
         u["mark"] = marks.get(u["id"])
@@ -99,7 +103,10 @@ def session(sid):
 @staff_only
 def save(sid):
     s = load_session(sid)
-    allowed = {u["id"] for u in my_students(g.user) if u["cohort_id"] == s["cohort_id"]}
+    if is_archived(s["cohort_id"]):
+        flash(f"{s['cohort_name']} is archived, so attendance can’t be changed.", "error")
+        return redirect(f"/attendance/{sid}")
+    allowed = {u["id"] for u in my_students(g.user, in_view=False) if u["cohort_id"] == s["cohort_id"]}
     now = now_iso()
     changed = 0
     with tx():

@@ -14,10 +14,10 @@ WEEK_CHOICES = (4, 8, 12)
 
 
 def _scope():
-    students = my_students(g.user)
-    cohorts = all_("SELECT * FROM cohorts ORDER BY id DESC")
-    tutors = all_("SELECT * FROM users WHERE role = 'tutor' AND active = 1 ORDER BY first_name") if g.user["role"] == "lead" else []
     cohort_id = request.args.get("cohort", type=int)
+    students = my_students(g.user, in_view=not cohort_id)
+    cohorts = all_("SELECT * FROM cohorts ORDER BY status = 'archived', id DESC")
+    tutors = all_("SELECT * FROM users WHERE role = 'tutor' AND active = 1 ORDER BY first_name") if g.user["role"] == "lead" else []
     tutor_id = request.args.get("tutor", type=int) if g.user["role"] == "lead" else None
     if cohort_id:
         students = [s for s in students if s["cohort_id"] == cohort_id]
@@ -49,6 +49,10 @@ def index():
         office=tr.chart(labels, [("Attended", "c-good", [o["attended"] or None for o in d["office"]]),
                                  ("Didn’t come", "c-bad", [o["no_show"] or None for o in d["office"]])],
                         title="Office hours held by week"),
+        pulse=tr.chart(labels, [("Confident (4–5)", "c-brand", col(d["pulse"], "confident_pct"))], pct=True,
+                       title="Share of weekly check-ins at confidence 4 or 5"),
+        ratings=tr.chart(labels, [("Helpful (4–5)", "c-good", col(d["ratings"], "helpful_pct"))], pct=True,
+                         title="Share of ticket ratings at 4 or 5"),
     )
     headline = dict(
         work=tr.latest_change(col(d["work"], "rate")),
@@ -62,6 +66,8 @@ def index():
         tickets=pick(d["tickets"], ["raised", "replied", "median_h", "sla"]),
         flags=pick(d["flags"], [k for k, _, _ in tr.FLAG_KINDS]),
         office=pick(d["office"], ["attended", "no_show", "cancelled"]),
+        pulse=pick(d["pulse"], ["responses", "response_rate", "avg", "confident_pct", "contact"]),
+        ratings=pick(d["ratings"], ["rated", "avg", "helpful_pct"]),
     )
     args = {k: v for k, v in dict(cohort=cohort_id, tutor=tutor_id, weeks=n).items() if v}
     return render_template("trends.html", active="/trends", d=d, charts=charts, tables=tables, headline=headline, labels=labels,
@@ -78,12 +84,18 @@ def download():
     rows = []
     for i, w in enumerate(d["weeks"]):
         wk, a, t, f, o = d["work"][i], d["attendance"][i], d["tickets"][i], d["flags"][i], d["office"][i]
+        p, r = d["pulse"][i], d["ratings"][i]
+        blank = lambda v: "" if v is None else v  # noqa: E731
         rows.append([w["day"], wk["due"], wk["submitted"], wk["outstanding"], wk["unchecked"],
                      "" if wk["rate"] is None else wk["rate"], a["classes"], "" if a["rate"] is None else a["rate"],
                      t["raised"], "" if t["median_h"] is None else t["median_h"], "" if t["sla"] is None else t["sla"],
-                     f["catch_up"], f["attendance"], f["ticket_sla"], o["attended"], o["no_show"], o["cancelled"]])
+                     f["catch_up"], f["attendance"], f["ticket_sla"], o["attended"], o["no_show"], o["cancelled"],
+                     p["responses"], blank(p["avg"]), blank(p["confident_pct"]), p["contact"], r["rated"], blank(r["avg"]),
+                     f["checkin_low"]])
     return csv_response("trends", ["Week starting Monday (EAT)", "Required work due", "Submitted", "Confirmed not submitted",
                                    "Not checked yet", "Submitted %", "Live classes", "Attendance %", "Tickets raised",
                                    "Median first reply (h)", "First reply within 1 working day %", "Catch-up flags",
                                    "Missed-class flags", "Unanswered-ticket flags", "Office hours attended",
-                                   "Office hours missed", "Office hours cancelled"], rows)
+                                   "Office hours missed", "Office hours cancelled", "Check-ins", "Average confidence",
+                                   "Confident (4-5) %", "Asked for contact", "Ticket ratings", "Average ticket rating",
+                                   "Low check-in flags"], rows)

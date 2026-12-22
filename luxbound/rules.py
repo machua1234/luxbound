@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 
 from . import messages as msg
+from .cohorts import ARCHIVED
 from .db import all_, get, leads_for, run
 from .status import OWING, derive, effective_due
 from .timeutil import HOUR, DAY, add_working_days, iso, parse, utcnow
@@ -61,13 +62,13 @@ def close_followups(where: str, params, note: str):
 
 
 def _submission_rows():
-    return all_("""
+    return all_(f"""
         SELECT s.*, a.title, a.week, a.kind, a.skill, a.due_at, a.squad_url, a.deliverables, a.cohort_id,
                u.first_name, u.last_name, u.email, u.tutor_id, u.created_at AS joined_at
         FROM submissions s
         JOIN assignments a ON a.id = s.assignment_id
         JOIN users u ON u.id = s.student_id
-        WHERE a.required = 1 AND u.role = 'student' AND u.active = 1""")
+        WHERE a.required = 1 AND u.role = 'student' AND u.active = 1 AND a.cohort_id NOT IN {ARCHIVED}""")
 
 
 def run_rules(at: datetime | None = None) -> dict:
@@ -132,8 +133,9 @@ def run_rules(at: datetime | None = None) -> dict:
                             f"/students/{student_id}", dedupe_key=f"alert:{key}")
 
     # ── Signal: technical ticket with no tutor reply after one working day ──────────────
-    waiting = all_("""SELECT t.*, u.first_name, u.last_name, u.cohort_id AS student_cohort
-                      FROM tickets t JOIN users u ON u.id = t.student_id WHERE t.status = 'awaiting_tutor'""")
+    waiting = all_(f"""SELECT t.*, u.first_name, u.last_name, u.cohort_id AS student_cohort
+                      FROM tickets t JOIN users u ON u.id = t.student_id WHERE t.status = 'awaiting_tutor'
+                      AND COALESCE(u.cohort_id, 0) NOT IN {ARCHIVED}""")
     for t in waiting:
         if add_working_days(t["awaiting_since"], 1) > at:
             continue
@@ -157,7 +159,8 @@ def run_rules(at: datetime | None = None) -> dict:
 
     # ── Signal: several students report the same issue ─────────────────────────────────
     since = iso(at - RECURRING_WINDOW)
-    unlinked = all_("SELECT * FROM tickets WHERE status != 'resolved' AND issue_id IS NULL AND created_at >= ?", since)
+    unlinked = all_(f"""SELECT * FROM tickets WHERE status != 'resolved' AND issue_id IS NULL AND created_at >= ?
+                       AND COALESCE(cohort_id, 0) NOT IN {ARCHIVED}""", since)
     groups = defaultdict(list)
     for t in unlinked:
         groups[(t["cohort_id"], t["skill"])].append(t)
@@ -195,7 +198,8 @@ def run_rules(at: datetime | None = None) -> dict:
 
     # ── Signal: missed live classes in a row ────────────────────────────────────────────
     threshold = missed_in_a_row()
-    for s in all_("""SELECT * FROM users WHERE role = 'student' AND active = 1 AND cohort_id IS NOT NULL
+    for s in all_(f"""SELECT * FROM users WHERE role = 'student' AND active = 1 AND cohort_id IS NOT NULL
+                     AND cohort_id NOT IN {ARCHIVED}
                      AND EXISTS (SELECT 1 FROM attendance a WHERE a.student_id = users.id)"""):
         streak, latest = attendance_streak(s["id"], s["cohort_id"], s["created_at"], at)
         if latest and latest["status"] in ("present", "late"):
@@ -221,6 +225,9 @@ def run_rules(at: datetime | None = None) -> dict:
             msg.staff_alert(owner_id, f"Missed classes: {student_name(s)}",
                             f"{student_name(s)} missed {len(missed)} live classes in a row: {titles}.",
                             f"/students/{s['id']}", dedupe_key=f"alert:attend:{key}")
+
+    from .checkins import run_checkin_rules
+    summary.update(run_checkin_rules(at, create_followup))
 
     from .officehours import run_office_hours_rules
     summary.update(run_office_hours_rules(at, create_followup))

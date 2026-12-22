@@ -10,7 +10,7 @@ from .staff import load_student, staff_only
 bp = Blueprint("timeline", __name__)
 
 FILTERS = [("all", "Everything"), ("work", "Submissions"), ("notices", "Notices sent"),
-           ("support", "Support"), ("attendance", "Attendance"), ("office", "Office hours"), ("plans", "Plans & follow-ups"), ("account", "Account")]
+           ("support", "Support"), ("attendance", "Attendance"), ("office", "Office hours"), ("checkins", "Check-ins"), ("plans", "Plans & follow-ups"), ("account", "Account")]
 
 
 def _label(status):
@@ -92,6 +92,15 @@ def build_timeline(student_id: int) -> list[dict]:
             add(b["marked_at"], "office", "🧑‍🏫",
                 "Came to office hours" if b["status"] == "attended" else "Didn’t come to office hours",
                 _short(b["outcome_note"]), None, b["marker"], "good" if b["status"] == "attended" else "bad")
+
+    from ..checkins import CONFIDENCE
+    for c in all_("SELECT * FROM checkins WHERE student_id = ?", student_id):
+        add(c["created_at"], "checkins", "💬", f"Weekly check-in: {c['confidence']}/5 ({CONFIDENCE[c['confidence']].lower()})"
+            + (" · asked for contact" if c["wants_contact"] else ""), _short(" · ".join(x for x in (c["hours"], c["blockers"]) if x)),
+            None, "Student", "good" if c["confidence"] >= 4 else "warn" if c["confidence"] == 3 else "bad")
+    for r in all_("SELECT * FROM ticket_feedback WHERE student_id = ?", student_id):
+        add(r["created_at"], "support", "⭐", f"Rated the help on ticket #{r['ticket_id']} {r['rating']}/5", _short(r["comment"]),
+            f"/support/{r['ticket_id']}", "Student", "good" if r["rating"] >= 4 else "warn" if r["rating"] == 3 else "bad")
 
     for a in all_("""SELECT a.*, u.first_name FROM activity a LEFT JOIN users u ON u.id = a.actor_id
                      WHERE a.student_id = ?""", student_id):

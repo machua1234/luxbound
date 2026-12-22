@@ -6,6 +6,7 @@ from flask import Blueprint, flash, g, redirect, render_template, request
 
 from ..accounts import reassign_student
 from ..auth import role_required
+from ..cohorts import in_view_sql
 from ..db import all_, get
 from ..status import derive
 from ..timeutil import add_working_days, iso, parse, utcnow
@@ -17,16 +18,19 @@ REPLY_WINDOW_DAYS = 30
 
 def tutor_load(at):
     tutors = all_("SELECT * FROM users WHERE role = 'tutor' AND active = 1 ORDER BY first_name")
-    students = all_("SELECT * FROM users WHERE role = 'student' AND active = 1 ORDER BY first_name, last_name")
-    subs = all_("""SELECT s.*, a.title, a.kind, a.due_at, u.tutor_id FROM submissions s
+    c_sql, c_ids = in_view_sql("u.cohort_id")
+    students = all_(f"SELECT * FROM users u WHERE role = 'student' AND active = 1 AND {c_sql} ORDER BY first_name, last_name", *c_ids)
+    subs = all_(f"""SELECT s.*, a.title, a.kind, a.due_at, u.tutor_id FROM submissions s
                    JOIN assignments a ON a.id = s.assignment_id JOIN users u ON u.id = s.student_id
-                   WHERE a.required = 1 AND u.role = 'student' AND u.active = 1""")
+                   WHERE a.required = 1 AND u.role = 'student' AND u.active = 1 AND {c_sql}""", *c_ids)
     for s in subs:
         s["d"] = derive(s, at)
-    waiting = all_("""SELECT t.*, u.tutor_id FROM tickets t JOIN users u ON u.id = t.student_id
-                      WHERE t.status = 'awaiting_tutor'""")
-    replied = all_("""SELECT t.*, u.tutor_id FROM tickets t JOIN users u ON u.id = t.student_id
-                      WHERE t.first_reply_at IS NOT NULL AND t.created_at >= ?""", iso(at - timedelta(days=REPLY_WINDOW_DAYS)))
+    waiting = all_(f"""SELECT t.*, u.tutor_id FROM tickets t JOIN users u ON u.id = t.student_id
+                      WHERE t.status = 'awaiting_tutor' AND {c_sql}""", *c_ids)
+    replied = all_(f"""SELECT t.*, u.tutor_id, fb.rating FROM tickets t JOIN users u ON u.id = t.student_id
+                      LEFT JOIN ticket_feedback fb ON fb.ticket_id = t.id
+                      WHERE t.first_reply_at IS NOT NULL AND t.created_at >= ? AND {c_sql}""",
+                   iso(at - timedelta(days=REPLY_WINDOW_DAYS)), *c_ids)
     followups = all_("SELECT * FROM followups WHERE status = 'open'")
 
     def handler(t):  # the assignee if there is one, otherwise the student's tutor
@@ -41,6 +45,7 @@ def tutor_load(at):
                      and parse(x["first_reply_at"]) <= add_working_days(x["created_at"], 1))
         my_waiting = [x for x in waiting if handler(x) == t["id"]]
         my_follow = [f for f in followups if f["owner_id"] == t["id"]]
+        ratings = [x["rating"] for x in replied if handler(x) == t["id"] and x["rating"]]
         rows.append(dict(
             t=t,
             students=sum(1 for s in students if s["tutor_id"] == t["id"]),
@@ -55,6 +60,7 @@ def tutor_load(at):
             replies=len(hours),
             median_h=round(median(hours), 1) if hours else None,
             in_sla=round(in_sla / len(hours) * 100) if hours else None,
+            rating=round(sum(ratings) / len(ratings), 1) if ratings else None, ratings=len(ratings),
         ))
     for r in rows:
         # Open work a tutor has to act on; used only to point out who is stretched.

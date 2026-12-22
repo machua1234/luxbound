@@ -217,4 +217,61 @@ def seed() -> dict:
     past_booking(david, "kevin", 5, "no_show", "Catching up Weeks 9 and 10")
     past_booking(david, "faith", 1, "booked", "Week 10 revision: question 4")  # not marked yet → follow-up for David
 
+    # Cohort 8 finished two months ago and is archived: read-only, no reminders, hidden from staff lists by default.
+    c8 = run("INSERT INTO cohorts (name, created_at, status, archived_at) VALUES (?, ?, 'archived', ?)",
+             "Cohort 8", ago(200 * DAY), ago(60 * DAY)).lastrowid
+    old = []
+    for email, first, last in [("brian@students.test", "Brian", "Kamau"), ("lucy@students.test", "Lucy", "Wanjiku"),
+                               ("peter@students.test", "Peter", "Ochieng")]:
+        old.append(run("""INSERT INTO users (email, first_name, last_name, role, cohort_id, tutor_id, password_hash, created_at)
+                          VALUES (?, ?, ?, 'student', ?, ?, ?, ?)""", email, first, last, c8, david, pw, ago(200 * DAY)).lastrowid)
+    for code, title, days in [("W01-XL", "Week 1 Excel basics", 180), ("W02-SQL", "Week 2 SQL select", 173), ("P1", "Project 1: Sales report", 120)]:
+        aid = run("""INSERT INTO assignments (cohort_id, code, title, week, kind, skill, due_at, squad_url, deliverables, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", c8, code, title, int(code[1:3]) if code.startswith("W") else 10,
+                  "project" if code == "P1" else "assignment", "Excel" if "XL" in code else "Joins", ago(days * DAY),
+                  f"https://squad.example.com/luxdevhq/cohort-8/project-lab/{code.lower()}", "GitHub link", ago(200 * DAY)).lastrowid
+        db.ensure_submission_rows(c8)
+        run("UPDATE submissions SET status = 'approved', verified_by = ?, verified_at = ?, status_source = 'tutor' WHERE assignment_id = ?",
+            david, ago((days - 3) * DAY), aid)
+
+    # Weekly check-ins for the last three weeks and this one. Kevin is struggling and asks for contact (→ follow-up
+    # for David); Mercy has gone quiet for two weeks (→ follow-up for Wanjiru).
+    from . import checkins as ci
+    from .timeutil import parse
+    this_week = ci.week_of(now)
+    weeks = [ci.week_of(now - w * 7 * DAY) for w in (3, 2, 1)]
+    pulses = {
+        "achieng": ([4, 3, 3], (3, "6–10 hours", "The \\copy date problem is slowing me down.", False)),
+        "kevin": ([3, 2, 2], None),
+        "faith": ([4, 4, 4], None),
+        "daniel": ([3, 3, 4], (4, "6–10 hours", "", False)),
+        "grace": ([5, 4, 4], (4, "Over 10 hours", "", False)),
+        "samuel": ([3, 3, 3], None),
+        "mercy": ([4, None, None], None),
+        "ian": ([4, 5, 4], (5, "6–10 hours", "", False)),
+    }
+    for name, (past, current) in pulses.items():
+        for week, score in zip(weeks, past):
+            when = iso(parse(week + "T16:00:00+00:00") + 2 * DAY)  # Wednesday evening EAT
+            if score is None:
+                run("""INSERT INTO notifications (user_id, kind, title, body, link, dedupe_key, created_at, email_status)
+                       VALUES (?, 'checkin', 'How’s your week going? 30-second check-in', 'Weekly check-in reminder.', '/checkin', ?, ?, 'logged')""",
+                    S[name], f"checkin-ask:{week}:{S[name]}", iso(parse(week + "T13:00:00+00:00") + 3 * DAY))
+                continue
+            run("INSERT INTO checkins (student_id, week, confidence, hours, created_at) VALUES (?, ?, ?, ?, ?)",
+                S[name], week, score, "3–6 hours" if score <= 3 else "6–10 hours", when)
+        if current:
+            score, hours, blockers, contact = current
+            run("""INSERT INTO checkins (student_id, week, confidence, hours, blockers, wants_contact, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""", S[name], this_week, score, hours, blockers or None, int(contact), ago(3 * HOUR))
+    users_by_id = {r["id"]: r for r in db.all_("SELECT * FROM users")}
+    ci.record(users_by_id[S["kevin"]], 2, "Under 3 hours", "I’m behind on Weeks 9 and 10 and work has been busy.", True, at=now)
+
+    # Ratings for help on resolved tickets. Samuel waited two days and says so (→ follow-up for the lead).
+    for name, skill, rating, comment in [("ian", "CTEs", 5, "Clear and quick, thank you."), ("kevin", "Joins", 4, ""),
+                                         ("faith", "Git & GitHub", 5, ""), ("daniel", "Excel", 4, ""),
+                                         ("samuel", "Joins", 2, "It took two days to get an answer and I lost time on the assignment.")]:
+        t = db.get("SELECT * FROM tickets WHERE student_id = ? AND skill = ? AND status = 'resolved'", S[name], skill)
+        ci.rate_ticket(t, users_by_id[S[name]], rating, comment, at=now if rating <= 2 else parse(t["resolved_at"]) + HOUR)
+
     return run_rules()

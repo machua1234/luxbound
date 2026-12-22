@@ -234,11 +234,22 @@ svg.chart text { font: 14px system-ui, sans-serif; fill: var(--muted); }
 svg.chart text.val { fill: var(--ink); font-weight: 600; }
 svg.chart text.cur { fill: var(--brand); font-weight: 600; }
 .c-brand { fill: var(--brand-2); } .c-good { fill: #10b981; } .c-info { fill: #3b82f6; } .c-bad { fill: #ef4444; } .c-muted { fill: #94a3b8; }
-.c1 { fill: #f59e0b; } .c2 { fill: #8b5cf6; } .c3 { fill: #ef4444; }
+.c1 { fill: #f59e0b; } .c2 { fill: #8b5cf6; } .c3 { fill: #ef4444; } .c4 { fill: #0ea5e9; }
 .legend { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .85rem; color: var(--muted); margin: 0 0 .25rem; }
 .legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: .35rem; vertical-align: -1px; }
-.legend .sw.c1 { background: #f59e0b; } .legend .sw.c2 { background: #8b5cf6; } .legend .sw.c3 { background: #ef4444; }
+.legend .sw.c1 { background: #f59e0b; } .legend .sw.c2 { background: #8b5cf6; } .legend .sw.c3 { background: #ef4444; } .legend .sw.c4 { background: #0ea5e9; }
 .legend .sw.c-good { background: #10b981; } .legend .sw.c-bad { background: #ef4444; }
 .delta { font-weight: 600; } .delta.up { color: var(--good); } .delta.down { color: var(--bad); }
 details.numbers summary { cursor: pointer; color: var(--brand); font-size: .88rem; }
 details.numbers table { margin-top: .5rem; font-size: .85rem; }
+
+/* Cohorts */
+.flash.info { background: var(--info-bg); color: var(--info); }
+.cohort-switch { margin: 0; } .cohort-switch select { width: auto; min-width: 150px; padding: .3rem .5rem; font-size: .85rem; }
+summary.link-like { display: inline; cursor: pointer; color: var(--brand); font-size: .82rem; margin-left: .35rem; list-style: none; }
+summary.link-like::-webkit-details-marker { display: none; }
+
+/* Check-ins */
+fieldset.scale { border: 0; padding: 0; margin: 0; } fieldset.scale legend { margin-bottom: .5rem; }
+.checkin-card { border-color: #c7d2fe; }
+.checkin-done { margin: 0 0 1.25rem; color: var(--good); font-size: .92rem; }

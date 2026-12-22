@@ -3,9 +3,11 @@ import os
 from collections import Counter
 from datetime import timedelta
 
-from flask import Blueprint, abort, flash, g, redirect, render_template, request
+from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request
 
 from ..auth import login_required, role_required
+from .. import cohorts as ch
+from ..cohorts import active_cohorts, default_cohort_id
 from ..db import all_, get, run
 from ..accounts import send_invite
 from ..imports import import_assignments, import_attendance, import_roster, import_statuses, parse_csv
@@ -50,8 +52,8 @@ def read_all():
 @lead_only
 def overview():
     at = utcnow()
-    cohorts = all_("SELECT * FROM cohorts ORDER BY id DESC")
-    cohort_id = request.args.get("cohort", type=int) or (cohorts[0]["id"] if cohorts else None)
+    cohorts = all_("SELECT * FROM cohorts ORDER BY status = 'archived', id DESC")
+    cohort_id = default_cohort_id(request.args.get("cohort", type=int))
     cohort = next((c for c in cohorts if c["id"] == cohort_id), None)
     if not cohort:
         return render_template("overview.html", active="/overview", cohort=None)
@@ -110,7 +112,7 @@ def admin():
     return render_template(
         "admin.html", active="/admin", runs=runs, transport=transport_name(),
         interval=os.environ.get("RULES_INTERVAL_MIN", "15"),
-        cohorts=all_("SELECT * FROM cohorts ORDER BY id DESC"),
+        cohorts=active_cohorts(),
         imports=all_("SELECT i.*, u.first_name FROM imports i LEFT JOIN users u ON u.id = i.actor_id ORDER BY i.id DESC LIMIT 10"),
         staff=all_("SELECT * FROM users WHERE role IN ('tutor','lead') ORDER BY role, first_name"),
     )
@@ -216,6 +218,9 @@ def handle_import(kind, fn, rules=False):
     if not cohort or rows is None:
         flash("Choose a cohort and a CSV file.", "error")
         return redirect("/admin")
+    if cohort["status"] == "archived":
+        flash(f"{cohort['name']} is archived. Reopen it in Admin → Cohorts before importing into it.", "error")
+        return redirect("/admin")
     created, updated, errors = fn(rows, cohort)
     log_import(kind, filename, created, updated, errors)
     if rules:
@@ -262,3 +267,104 @@ def add_staff():
     send_invite(uid)
     flash(f"Invited {first}.", "ok")
     return redirect("/admin")
+
+
+# ── Cohorts ─────────────────────────────────────────────────────────────────────────────
+@bp.post("/cohort/view")
+@role_required("tutor", "lead")
+def switch_cohort():
+    """The cohort switcher in the header: remembered in a cookie for this browser."""
+    value = request.form.get("cohort", "")
+    resp = redirect(safe_back(request.form.get("back"), "/"))
+    if value.isdigit() and ch.get_cohort(int(value)):
+        resp.set_cookie(ch.COOKIE, value, max_age=180 * 86400, httponly=True, samesite="Lax",
+                        secure=current_app.config.get("COOKIE_SECURE", False))
+    else:
+        resp.delete_cookie(ch.COOKIE)
+    return resp
+
+
+@bp.get("/admin/cohorts")
+@lead_only
+def cohorts_page():
+    rows = ch.all_cohorts()
+    source = next((c for c in rows if c["status"] == "active"), rows[0] if rows else None)
+    first = ch.first_date(source["id"]) if source else None
+    return render_template("cohorts.html", active="/admin", rows=rows, source=source,
+                           suggested=ch.suggest_name(source["name"]) if source else "",
+                           first=first, default_start=(first + timedelta(weeks=12)).strftime("%Y-%m-%d") if first else "")
+
+
+@bp.post("/admin/cohorts/new")
+@lead_only
+def cohort_new():
+    name = form("name")
+    source_id = request.form.get("source_id", type=int)
+    if not source_id:
+        if not name:
+            flash("Give the new cohort a name.", "error")
+        elif get("SELECT 1 FROM cohorts WHERE name = ? COLLATE NOCASE", name):
+            flash(f"There is already a cohort called {name}.", "error")
+        else:
+            run("INSERT INTO cohorts (name, created_at) VALUES (?, ?)", name, now_iso())
+            flash(f"Created {name}. Import a roster and assignments in Admin.", "ok")
+        return redirect("/admin/cohorts")
+    try:
+        cid, n_a, n_c = ch.copy_cohort(source_id, name, form("start"), request.form.get("classes") == "1",
+                                       form("link_from"), form("link_to"))
+    except ValueError as err:
+        flash(str(err), "error")
+        return redirect("/admin/cohorts")
+    flash(f"Created {name} with {n_a} assignment{'s' if n_a != 1 else ''} and {n_c} live class{'es' if n_c != 1 else ''}, "
+          "moved to the new dates. Next, import the roster in Admin, and check the dates under Assignments.", "ok")
+    resp = redirect("/admin/cohorts")
+    resp.set_cookie(ch.COOKIE, str(cid), max_age=180 * 86400, httponly=True, samesite="Lax",
+                    secure=current_app.config.get("COOKIE_SECURE", False))
+    return resp
+
+
+def _cohort_or_404(cid):
+    c = ch.get_cohort(cid)
+    if not c:
+        abort(404)
+    return c
+
+
+@bp.post("/admin/cohorts/<int:cid>/rename")
+@lead_only
+def cohort_rename(cid):
+    c = _cohort_or_404(cid)
+    name = form("name")
+    if not name:
+        flash("The name can’t be empty.", "error")
+    elif get("SELECT 1 FROM cohorts WHERE name = ? COLLATE NOCASE AND id != ?", name, cid):
+        flash(f"There is already a cohort called {name}.", "error")
+    else:
+        run("UPDATE cohorts SET name = ? WHERE id = ?", name, cid)
+        flash(f"Renamed {c['name']} to {name}.", "ok")
+    return redirect("/admin/cohorts")
+
+
+@bp.post("/admin/cohorts/<int:cid>/archive")
+@lead_only
+def cohort_archive(cid):
+    c = _cohort_or_404(cid)
+    if c["status"] == "archived":
+        return redirect("/admin/cohorts")
+    if form("confirm").strip().lower() != c["name"].strip().lower():
+        flash(f"Type the cohort name ({c['name']}) to confirm archiving.", "error")
+        return redirect("/admin/cohorts")
+    closed, cancelled = ch.archive(cid, g.user)
+    flash(f"Archived {c['name']}. No more reminders or flags for it; {closed} open follow-up{'s' if closed != 1 else ''} closed"
+          f"{f' and {cancelled} office hours booking' + ('s' if cancelled != 1 else '') + ' cancelled' if cancelled else ''}. "
+          "Students can still sign in and see their record.", "ok")
+    return redirect("/admin/cohorts")
+
+
+@bp.post("/admin/cohorts/<int:cid>/reopen")
+@lead_only
+def cohort_reopen(cid):
+    c = _cohort_or_404(cid)
+    ch.reopen(cid)
+    flash(f"Reopened {c['name']}. Reminders and flags apply to it again from the next rules run.", "ok")
+    return redirect("/admin/cohorts")

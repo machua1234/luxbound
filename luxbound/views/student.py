@@ -1,6 +1,7 @@
 from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from .. import messages as msg
+from .. import checkins as ci
 from ..auth import can_see_student, is_staff, login_required
 from ..db import all_, get, run
 from ..rules import close_followups, create_followup
@@ -65,6 +66,8 @@ def progress():
         open_tickets=[t for t in tickets if t["status"] != "resolved"],
         plans=[p for p in plans_for(g.user["id"]) if p["status"] != "completed"], tutor=tutor,
         attendance=_attendance(g.user["id"]), office=office_summary(g.user["id"], at),
+        checkin_on=ci.enabled() and not g.get("cohort_archived"), checkin=ci.this_week(g.user["id"], at),
+        levels=ci.CONFIDENCE, hours=ci.HOURS,
     )
 
 

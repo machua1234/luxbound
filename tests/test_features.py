@@ -18,7 +18,7 @@ def rows(r):
 # ── Manage in the portal ────────────────────────────────────────────────────────────────
 def test_lead_adds_and_edits_an_assignment(app, users):
     lead = users["lead"]
-    cohort = q("SELECT id FROM cohorts LIMIT 1")["id"]
+    cohort = q("SELECT id FROM cohorts WHERE name = 'Cohort 9'")["id"]
     data = {"cohort_id": cohort, "code": "w13 win", "title": "Week 13 Window functions", "week": "13",
             "kind": "assignment", "skill": "SQL", "required": "1", "due_at": local_in(9),
             "squad_url": "https://squad.example/w13", "deliverables": "query.sql\nREADME"}
@@ -42,7 +42,7 @@ def test_lead_adds_and_edits_an_assignment(app, users):
 
 def test_lead_adds_a_student_who_gets_an_invite(app, users):
     lead = users["lead"]
-    cohort = q("SELECT id FROM cohorts LIMIT 1")["id"]
+    cohort = q("SELECT id FROM cohorts WHERE name = 'Cohort 9'")["id"]
     bad = lead.post("/students/new", {"email": "nope", "first_name": "", "cohort_id": cohort}, "/students/new")
     assert bad.status_code == 400 and "valid email" in text(bad)
     r = lead.post("/students/new", {"email": "Zawadi@Students.test", "first_name": "Zawadi", "last_name": "Kibet",

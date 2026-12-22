@@ -18,6 +18,8 @@ def _link_label(kind: str) -> str:
         return "View ticket"
     if kind.startswith("plan"):
         return "View catch-up plan"
+    if kind == "checkin":
+        return "Check in now"
     if kind.startswith("office"):
         return "View booking"
     if kind.startswith("staff"):

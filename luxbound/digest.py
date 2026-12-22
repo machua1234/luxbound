@@ -2,6 +2,7 @@
 import os
 from datetime import datetime, timedelta
 
+from .cohorts import ARCHIVED
 from .db import all_
 from .notify import notify
 from .status import SUBMITTED, derive, effective_due
@@ -23,7 +24,8 @@ def _submissions(tutor_id=None):
     return all_(f"""
         SELECT s.*, a.title, a.kind, a.due_at, u.first_name, u.last_name, u.tutor_id, u.created_at AS joined_at
         FROM submissions s JOIN assignments a ON a.id = s.assignment_id JOIN users u ON u.id = s.student_id
-        WHERE a.required = 1 AND u.role = 'student' AND u.active = 1 {'AND u.tutor_id = ?' if tutor_id else ''}""",
+        WHERE a.required = 1 AND u.role = 'student' AND u.active = 1 AND a.cohort_id NOT IN {ARCHIVED}
+        {'AND u.tutor_id = ?' if tutor_id else ''}""",
                 *([tutor_id] if tutor_id else []))
 
 
@@ -80,10 +82,10 @@ def lead_summary(lead, at):
     done = sum(1 for s in past if s["status"] in SUBMITTED)
     rate = f"{round(done / len(past) * 100)}%" if past else "—"
     overdue = [s for s in subs if s["d"]["overdue"]]
-    unanswered = all_("SELECT * FROM tickets WHERE status = 'awaiting_tutor'")
+    unanswered = all_(f"SELECT * FROM tickets WHERE status = 'awaiting_tutor' AND COALESCE(cohort_id, 0) NOT IN {ARCHIVED}")
     flagged = [t for t in unanswered if t["escalated_at"]]
-    issues = all_("""SELECT i.*, (SELECT COUNT(DISTINCT student_id) FROM tickets t WHERE t.issue_id = i.id) AS n
-                     FROM issues i WHERE i.status != 'resolved' ORDER BY n DESC""")
+    issues = all_(f"""SELECT i.*, (SELECT COUNT(DISTINCT student_id) FROM tickets t WHERE t.issue_id = i.id) AS n
+                     FROM issues i WHERE i.status != 'resolved' AND i.cohort_id NOT IN {ARCHIVED} ORDER BY n DESC""")
     late = all_("""SELECT f.*, u.first_name AS owner_first FROM followups f JOIN users u ON u.id = f.owner_id
                    WHERE f.status = 'open' AND f.due_at < ? ORDER BY f.due_at""", iso(at))
     head = (f"Completion {rate} ({done} of {len(past)} due items submitted), {len(overdue)} overdue, "

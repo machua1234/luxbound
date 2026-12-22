@@ -19,6 +19,7 @@ CHOICES = {
         ("tutor_change", "Changes to your assigned tutor"),
         ("attendance", "Check-ins after missing live classes"),
         ("office_hours", "Office hours bookings, reminders and cancellations"),
+        ("checkin", "Thursday reminder to do your weekly check-in"),
     ],
     "staff": [
         ("staff_alert", "Alerts: catch-ups needed, unanswered tickets, recurring issues, new students"),

@@ -2,10 +2,11 @@
 import os
 import secrets
 
-from flask import Flask, g, redirect, render_template, request
+from flask import Flask, flash, g, redirect, render_template, request
 
 from . import ui
 from .auth import check_csrf, load_user
+from .cohorts import guard_staff_writes, load_view
 from .security import audit_staff_writes
 
 
@@ -38,6 +39,16 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     app.before_request(load_user)
     app.before_request(check_csrf)
+    app.before_request(load_view)
+    app.before_request(guard_staff_writes)
+
+    @app.before_request
+    def archived_is_read_only():
+        # A finished cohort's students can still sign in and look, but not change anything.
+        if (request.method == "POST" and g.get("cohort_archived") and request.endpoint
+                and not request.endpoint.startswith(("auth.", "account."))):
+            flash(f"{g.student_cohort['name']} has finished, so your record is read-only now.", "error")
+            return redirect(request.referrer if (request.referrer or "").startswith(request.host_url) else "/progress")
 
     @app.after_request
     def security_headers(resp):
@@ -57,9 +68,9 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     app.after_request(audit_staff_writes)
 
-    from .views import (account, attendance, auth as auth_views, help as help_views, lead, manage, office_hours, reports, staff,
+    from .views import (account, attendance, auth as auth_views, checkins as checkin_views, help as help_views, lead, manage, office_hours, reports, staff,
                         student, support, timeline, trends, workload)
-    for bp in (auth_views.bp, account.bp, manage.bp, reports.bp, workload.bp, timeline.bp, attendance.bp, help_views.bp, trends.bp, office_hours.bp, lead.bp, staff.bp, support.bp, student.bp):
+    for bp in (auth_views.bp, account.bp, manage.bp, reports.bp, workload.bp, timeline.bp, attendance.bp, help_views.bp, trends.bp, office_hours.bp, checkin_views.bp, lead.bp, staff.bp, support.bp, student.bp):
         app.register_blueprint(bp)
 
     @app.get("/")

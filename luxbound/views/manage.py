@@ -4,6 +4,7 @@ import re
 from flask import Blueprint, abort, flash, g, redirect, render_template, request
 
 from ..accounts import send_invite, send_signin_link, set_active
+from ..cohorts import default_cohort_id
 from ..auth import can_see_student, is_staff, role_required
 from ..db import all_, ensure_submission_rows, get, log_activity, run
 from ..imports import EMAIL_RE
@@ -48,7 +49,7 @@ def read_assignment_form():
 def assignment_form(a, errors=None, status=200):
     return render_template(
         "assignment_form.html", active="/assignments", a=a, errors=errors or [],
-        cohorts=all_("SELECT * FROM cohorts ORDER BY id DESC"),
+        cohorts=all_("SELECT * FROM cohorts WHERE status = 'active' OR id = ? ORDER BY id DESC", a.get("cohort_id") if a else None),
         skills=sorted({*DEFAULT_SKILLS, *(r["skill"] for r in all_("SELECT DISTINCT skill FROM assignments WHERE skill != ''"))}),
         due_local=to_local_input(a.get("due_at")) if a else "",
     ), status
@@ -57,7 +58,7 @@ def assignment_form(a, errors=None, status=200):
 @bp.get("/assignments/new")
 @lead_only
 def assignment_new():
-    cohort = get("SELECT id FROM cohorts ORDER BY id DESC LIMIT 1")
+    cohort = {"id": default_cohort_id()}
     return assignment_form({"cohort_id": cohort["id"] if cohort else None, "required": 1, "kind": "assignment"})
 
 
@@ -114,14 +115,14 @@ def assignment_update(aid):
 # ── Students ────────────────────────────────────────────────────────────────────────────
 def student_form(values, errors=None, status=200):
     return render_template("student_form.html", active="/students", v=values, errors=errors or [],
-                           cohorts=all_("SELECT * FROM cohorts ORDER BY id DESC"),
+                           cohorts=all_("SELECT * FROM cohorts WHERE status = 'active' ORDER BY id DESC"),
                            tutors=all_("SELECT * FROM users WHERE role = 'tutor' AND active = 1 ORDER BY first_name")), status
 
 
 @bp.get("/students/new")
 @lead_only
 def student_new():
-    cohort = get("SELECT id FROM cohorts ORDER BY id DESC LIMIT 1")
+    cohort = {"id": default_cohort_id()}
     return student_form({"cohort_id": cohort["id"] if cohort else None})
 
 

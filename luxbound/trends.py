@@ -11,7 +11,8 @@ from .db import all_
 from .status import SUBMITTED
 from .timeutil import EAT, add_working_days, iso, parse
 
-FLAG_KINDS = [("catch_up", "Catch-up needed", "c1"), ("attendance", "Missed classes", "c2"), ("ticket_sla", "Unanswered ticket", "c3")]
+FLAG_KINDS = [("catch_up", "Catch-up needed", "c1"), ("attendance", "Missed classes", "c2"), ("ticket_sla", "Unanswered ticket", "c3"),
+              ("checkin_low", "Low check-in", "c4")]
 
 
 def week_buckets(n: int, at: datetime) -> list[dict]:
@@ -126,11 +127,44 @@ def compute(student_ids: list[int], n_weeks: int, at: datetime) -> dict:
         o["held"] = o["attended"] + o["no_show"]
         o["show_rate"] = round(o["attended"] / o["held"] * 100) if o["held"] else None
 
+    # ── Weekly check-ins ──
+    by_day = {w["day"]: i for i, w in enumerate(weeks)}
+    pulse = [dict(responses=0, confident=0, contact=0, total=0) for _ in weeks]
+    for c in all_(f"SELECT week, confidence, wants_contact FROM checkins WHERE student_id IN {_in(ids)} AND week >= ?",
+                  *ids, weeks[0]["day"]):
+        i = by_day.get(c["week"])
+        if i is None:
+            continue
+        p = pulse[i]
+        p["responses"] += 1
+        p["total"] += c["confidence"]
+        p["confident"] += c["confidence"] >= 4
+        p["contact"] += c["wants_contact"]
+    for p in pulse:
+        n = p["responses"]
+        p["response_rate"] = round(n / len(ids) * 100) if ids and n else None
+        p["avg"] = round(p.pop("total") / n, 1) if n else None
+        p["confident_pct"] = round(p["confident"] / n * 100) if n else None
+
+    # ── How students rated the help on their tickets ──
+    ratings = [dict(rated=0, helpful=0, total=0) for _ in weeks]
+    for r in all_(f"SELECT rating, created_at FROM ticket_feedback WHERE student_id IN {_in(ids)} AND created_at >= ? AND created_at <= ?",
+                  *ids, first, now):
+        i = _bucket(weeks, r["created_at"])
+        if i is not None:
+            ratings[i]["rated"] += 1
+            ratings[i]["helpful"] += r["rating"] >= 4
+            ratings[i]["total"] += r["rating"]
+    for r in ratings:
+        n = r["rated"]
+        r["avg"] = round(r.pop("total") / n, 1) if n else None
+        r["helpful_pct"] = round(r["helpful"] / n * 100) if n else None
+
     attention = all_(f"""SELECT DISTINCT student_id FROM followups WHERE status = 'open' AND student_id IN {_in(ids)}
-                         AND kind IN ('catch_up','check_in','attendance')
+                         AND kind IN ('catch_up','check_in','attendance','checkin_low','checkin_silent')
                          UNION SELECT student_id FROM catchup_plans WHERE status IN ('proposed','agreed') AND student_id IN {_in(ids)}""",
                      *ids, *ids)
-    return dict(weeks=weeks, work=work, attendance=att, tickets=tick, flags=flags, office=office,
+    return dict(weeks=weeks, work=work, attendance=att, tickets=tick, flags=flags, office=office, pulse=pulse, ratings=ratings,
                 attention=len(attention), students=len(ids))
 
 

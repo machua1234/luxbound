@@ -20,6 +20,11 @@
       <table>{% for c in attendance.rows %}<tr><td><a href="/attendance/{{ c.id }}">{{ c.title }}</a><br><small>{{ c.held_at|fmt }}</small></td>
         <td>{{ pill({'present': 'good', 'late': 'info', 'absent': 'bad', 'excused': 'neutral'}.get(c.status, 'warn'), (c.status or 'not recorded')|cap) }}</td></tr>{% endfor %}</table>
       {% else %}{{ empty('No classes recorded yet.') }}{% endif %}</div>
+    <div class="card"><h2>Weekly check-ins</h2>
+      {% if checkins %}<table>{% for c in checkins %}<tr><td>{{ c.label }}</td>
+        <td>{{ pill('good' if c.confidence >= 4 else 'warn' if c.confidence == 3 else 'bad', c.confidence ~ '/5 · ' ~ c.word) }}{% if c.wants_contact %} {{ pill('info', 'Asked for contact') }}{% endif %}
+          {% if c.hours or c.blockers %}<br><small>{{ c.hours or '' }}{% if c.hours and c.blockers %} · {% endif %}{{ c.blockers or '' }}</small>{% endif %}</td></tr>{% endfor %}</table>
+      {% else %}{{ empty('No check-ins yet.') }}{% endif %}</div>
     <div class="card"><h2>Office hours</h2>
       {% if office.upcoming or office.past %}<p class="muted">{{ office.attended }} attended · {{ office.no_shows }} didn’t come · {{ office.cancelled }} cancelled</p>
       <table>{% for b in office.upcoming %}<tr><td>{{ b.starts_at|fmt }}<br><small>with {{ b.tutor_first }}</small></td><td>{{ pill('info', 'Booked') }}<br><small>{{ b.topic }}</small></td></tr>{% endfor %}

@@ -7,7 +7,7 @@
 <div class="card"><h2>By tutor</h2>
 {% if rows %}
 <table>
-  <tr><th>Tutor</th><th>Students</th><th>Overdue work</th><th>To verify</th><th>To review</th><th>Tickets waiting</th><th>Follow-ups</th><th>First reply</th></tr>
+  <tr><th>Tutor</th><th>Students</th><th>Overdue work</th><th>To verify</th><th>To review</th><th>Tickets waiting</th><th>Follow-ups</th><th>First reply</th><th>Student rating</th></tr>
   {% for r in rows %}<tr>
     <td><b>{{ r.t.first_name }} {{ r.t.last_name }}</b>{% if r.stretched %}<br>{{ pill('warn', 'Stretched') }}{% endif %}<br><small>{{ r.t.email }}</small></td>
     <td>{{ r.students }}</td>
@@ -17,6 +17,7 @@
     <td>{% if r.waiting %}{{ pill('bad' if r.flagged else 'warn', r.waiting) }}<br><small>oldest {{ waited(r.oldest, at) }}{% if r.flagged %} · {{ r.flagged }} flagged{% endif %}</small>{% else %}<span class="muted">0</span>{% endif %}</td>
     <td>{{ r.followups }}{% if r.late %}<br>{{ pill('bad', r.late ~ ' late') }}{% endif %}</td>
     <td>{% if r.replies %}{{ r.median_h }} h median<br><small>{{ r.in_sla }}% within 1 working day · {{ r.replies }} ticket{{ 's' if r.replies != 1 }}</small>{% else %}<span class="muted">No replies yet</span>{% endif %}</td>
+    <td>{% if r.rating %}{{ pill('good' if r.rating >= 4 else 'warn' if r.rating >= 3 else 'bad', r.rating ~ ' / 5') }}<br><small>{{ r.ratings }} rating{{ 's' if r.ratings != 1 }}</small>{% else %}<span class="muted">—</span>{% endif %}</td>
   </tr>{% endfor %}
 </table>
 <p class="muted"><small>“Stretched” means late follow-ups, much more open work than the other tutors, or more than two students above the average.</small></p>

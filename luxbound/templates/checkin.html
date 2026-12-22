@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% set title = 'Weekly check-in' %}
+{% block body %}
+<p><a href="/progress">← My Progress</a></p>
+<h1>Weekly check-in</h1>
+<p class="sub">{{ week }}. Thirty seconds, once a week. Only you, your tutor and the cohort lead see it. If you’re struggling or ask to be contacted, your tutor will reach out.</p>
+<div class="card">{% if current %}<p class="muted">You checked in {{ current.created_at|fmt }}. You can change it until Sunday.</p>{% endif %}
+  {% set back = '/checkin' %}{% include "_checkin_form.html" %}</div>
+{% if history %}<div class="card"><h2>Your check-ins</h2><table>
+  {% for c in history %}<tr><td>{{ c.label }}</td><td>{{ pill('good' if c.confidence >= 4 else 'warn' if c.confidence == 3 else 'bad', c.confidence ~ '/5 · ' ~ c.word) }}</td>
+    <td>{{ c.hours or '' }}{% if c.blockers %}<br><small>{{ c.blockers }}</small>{% endif %}</td></tr>{% endfor %}
+</table></div>{% endif %}
+{% endblock %}
