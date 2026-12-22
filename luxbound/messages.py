@@ -1,14 +1,26 @@
-"""Wording for every student- and staff-facing notice, in one place so it can be reviewed."""
+"""Wording for every student- and staff-facing notice, in one place so it can be reviewed.
+
+Each function builds the title, body and (optionally) a custom email for one kind of notice and hands it to
+`notify.notify()`, which stores the in-portal notification and emails it when the person's email preferences allow.
+Callers are the rules engine (`rules.py`), the office-hours and check-in modules, accounts and the views.
+
+Dedupe keys: most notices pass a `dedupe_key` (e.g. "overdue:<submission id>:<due date>"). `notify()` inserts with
+INSERT OR IGNORE on that unique key, so calling the same function twice sends only once and returns None the second
+time. Putting the due date in the key means a new deadline gets a new notice.
+"""
 from .notify import notify
 from .status import deliverables_phrase, split_items
 from .timeutil import fmt, fmt_date, fmt_time
 
 
 def _record(sub_id):
+    """Link to the student's assignment record page, which every submission notice points to."""
     return f"/progress/{sub_id}"
 
 
 def reminder_24h(r, due):
+    """Remind the student that a required item is due within 24 hours.
+    `r` is a submission row joined with its assignment and student. Returns the notification id, or None if already sent."""
     what = deliverables_phrase(r["deliverables"])
     return notify(
         r["student_id"], "reminder_24h", dedupe_key=f"remind24:{r['id']}:{due}", link=_record(r["id"]),
@@ -24,6 +36,8 @@ def reminder_24h(r, due):
 
 
 def overdue_notice(r, due):
+    """Tell the student a confirmed-outstanding item is overdue, with how to submit, confirm or report a blocker.
+    Returns the notification id, or None if this deadline's notice was already sent."""
     what = deliverables_phrase(r["deliverables"])
     return notify(
         r["student_id"], "overdue", dedupe_key=f"overdue:{r['id']}:{due}", link=_record(r["id"]),
@@ -40,6 +54,8 @@ def overdue_notice(r, due):
 
 
 def confirm_submission_notice(r, due):
+    """Deadline passed but nobody has checked Squad yet: ask the student to confirm, without calling it overdue.
+    Returns the notification id, or None if already sent for this deadline."""
     return notify(
         r["student_id"], "confirm_submission", dedupe_key=f"confirm:{r['id']}:{due}", link=_record(r["id"]),
         title=f"Did you submit your {r['title']}?",
@@ -55,6 +71,8 @@ def confirm_submission_notice(r, due):
 
 
 def revision_requested(r, items, resub_due, tutor_name):
+    """Tell the student what is still missing and the resubmission deadline. `items` is a ';'/newline list.
+    Returns the notification id, or None if already sent for this resubmission date."""
     bullets = "\n".join(f"  • {i}" for i in split_items(items))
     return notify(
         r["student_id"], "revision", dedupe_key=f"revision:{r['id']}:{resub_due}", link=_record(r["id"]),
@@ -69,6 +87,7 @@ def revision_requested(r, items, resub_due, tutor_name):
 
 
 def extension_granted(r, new_due, note):
+    """Tell the student their new deadline after a tutor approves an extension."""
     return notify(
         r["student_id"], "extension", dedupe_key=f"extension:{r['id']}:{new_due}", link=_record(r["id"]),
         title=f"Extension approved: {r['title']}",
@@ -77,6 +96,8 @@ def extension_granted(r, new_due, note):
 
 
 def catch_up_proposed(plan, student, tutor, items):
+    """Send the student a tutor's proposed catch-up plan, written in the tutor's voice.
+    `items` are the assignments with new deadlines ({'title', 'due'}). Returns the notification id or None."""
     deadlines = ""
     if items:
         deadlines = "\nNew deadlines:\n" + "\n".join(f"  • {i['title']} — {fmt(i['due'])}" for i in items) + "\n"
@@ -94,6 +115,7 @@ def catch_up_proposed(plan, student, tutor, items):
 
 
 def fix_shared(ticket, issue, student):
+    """Send a student the fix a tutor shared for a recurring issue their ticket is linked to (once per ticket)."""
     return notify(
         student["id"], "issue_fix", dedupe_key=f"fix:{issue['id']}:{ticket['id']}", link=f"/support/{ticket['id']}",
         title=f"A fix for your {issue['skill']} issue",
@@ -103,6 +125,7 @@ def fix_shared(ticket, issue, student):
 
 
 def ticket_reply(ticket, author, recipient_id):
+    """Notify the other side of a ticket about a new reply. No dedupe key, so every reply notifies."""
     return notify(
         recipient_id, "ticket_reply", link=f"/support/{ticket['id']}",
         title=f"New reply on your {ticket['skill']} ticket",
@@ -111,6 +134,7 @@ def ticket_reply(ticket, author, recipient_id):
 
 
 def staff_alert(user_id, title, body, link, dedupe_key=None):
+    """Generic alert to a tutor or lead (used by the rules engine and reassignments). Returns the id or None."""
     return notify(user_id, "staff_alert", title=title, body=body, link=link, dedupe_key=dedupe_key)
 
 
@@ -134,10 +158,12 @@ def missed_classes(student, sessions, key):
 # ── Office hours ────────────────────────────────────────────────────────────────────────
 
 def _where(b):
+    """" Join here: <link>." for a booking with a location, else an empty string."""
     return f" Join here: {b['location']}." if b.get("location") else ""
 
 
 def office_hours_booked(b):
+    """Confirm a booking to the student and tell the tutor. `b` is a booking row joined with slot, student and tutor names."""
     when = fmt(b["starts_at"])
     notify(b["student_id"], "office_hours", dedupe_key=f"oh-booked:{b['id']}", link="/office-hours",
            title=f"Office hours booked with {b['tutor_first']}: {when}",
@@ -150,6 +176,7 @@ def office_hours_booked(b):
 
 
 def office_hours_reminder(b):
+    """Remind the student before their office-hours slot. Returns the id, or None if already reminded."""
     return notify(b["student_id"], "office_hours", dedupe_key=f"oh-remind:{b['id']}", link="/office-hours",
                   title=f"Office hours with {b['tutor_first']} at {fmt_time(b['starts_at'])}",
                   body=f"Your office hours slot with {b['tutor_first']} starts {fmt(b['starts_at'])}.{_where(b)} "
@@ -157,6 +184,8 @@ def office_hours_reminder(b):
 
 
 def office_hours_cancelled(b, recipient_id, actor, reason, late=False):
+    """Tell one side of a booking that it was cancelled. The student gets the reason and a nudge to rebook;
+    the tutor gets a note that the slot is open again (marked "Late cancellation" when `late`)."""
     when = fmt(b["starts_at"])
     if recipient_id == b["student_id"]:
         notify(recipient_id, "office_hours", dedupe_key=f"oh-cancel:{b['id']}:{recipient_id}", link="/office-hours",
@@ -170,6 +199,7 @@ def office_hours_cancelled(b, recipient_id, actor, reason, late=False):
 
 
 def office_hours_no_show(b):
+    """Gentle note to a student marked as a no-show, asking them to cancel in future so the slot can be reused."""
     return notify(b["student_id"], "office_hours", dedupe_key=f"oh-noshow:{b['id']}", link="/office-hours",
                   title="We missed you at office hours",
                   body=f"{b['tutor_first']} was ready for your slot on {fmt(b['starts_at'])} but you weren’t there. "
@@ -179,6 +209,7 @@ def office_hours_no_show(b):
 # ── Weekly check-in ─────────────────────────────────────────────────────────────────────
 
 def checkin_ask(student, week):
+    """Ask a student who hasn't done this week's check-in to do it. Deduped per student per week."""
     return notify(student["id"], "checkin", dedupe_key=f"checkin-ask:{week}:{student['id']}", link="/checkin",
                   title="How’s your week going? 30-second check-in",
                   body="Tell your tutor how confident you feel this week and whether anything is getting in the way. "

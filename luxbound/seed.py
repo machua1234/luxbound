@@ -1,4 +1,12 @@
-"""Reset the database and load a realistic Cohort 9 pilot, with deadlines relative to now."""
+"""Reset the database and load a realistic Cohort 9 pilot, with deadlines relative to now.
+
+Run by `python -m luxbound seed`, on start-up when SEED_DEMO_IF_EMPTY=true and the DB is empty (Render demo), and by
+the tests. `seed()` deletes the SQLite file, lets the schema be recreated on the next connection, then inserts:
+a lead, two tutors and eight students, each set up to show one situation in the portal (see the README's demo table);
+assignments, tickets, live-class attendance, help articles, office hours, weekly check-ins and ticket ratings;
+some resolved history so Trends has weeks to chart; and an archived Cohort 8. All times are relative to now, so the
+demo always looks current. Finally it runs the early-warning rules once so the queue and notices are populated.
+"""
 import os
 from datetime import timedelta
 
@@ -12,8 +20,11 @@ PASSWORD = "luxdev123"
 
 
 def seed() -> dict:
+    """Wipe the database and load the demo data. Every account's password is PASSWORD.
+    Returns the summary from the closing `run_rules()` call (what notices and follow-ups the demo produced)."""
     path = db.db_path()
     db.close()
+    # Remove the database and its WAL side files; db.forget makes the schema get created again.
     for suffix in ("", "-wal", "-shm"):
         if os.path.exists(path + suffix):
             os.remove(path + suffix)
@@ -21,12 +32,14 @@ def seed() -> dict:
 
     pw = hash_password(PASSWORD)
     now = utcnow()
+    # Shorthands for timestamps relative to now, e.g. ago(3 * DAY) or ahead(18 * HOUR).
     ago = lambda d: iso(now - d)  # noqa: E731
     ahead = lambda d: iso(now + d)  # noqa: E731
 
     cohort_id = run("INSERT INTO cohorts (name, created_at) VALUES (?, ?)", "Cohort 9", now_iso()).lastrowid
 
     def user(email, first, last, role, tutor_id=None):
+        """Insert a Cohort 9 user who joined 60 days ago (before every deadline). Returns the new id."""
         return run("""INSERT INTO users (email, first_name, last_name, role, cohort_id, tutor_id, password_hash, created_at)
                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                    email, first, last, role, cohort_id, tutor_id, pw, ago(60 * DAY)).lastrowid
@@ -45,6 +58,7 @@ def seed() -> dict:
         "ian": user("ian@students.test", "Ian", "Mutua", "student", wanjiru),
     }
 
+    # Assignments: three past weeks, a project due yesterday, one due in 18 hours (→ 24h reminder) and one next week.
     A = {}
     for key, code, title, week, kind, skill, due, deliverables in [
         ("w08", "W08-SQL", "Week 8 SQL joins assignment", 8, "assignment", "Joins", ago(17 * DAY), "GitHub link"),
@@ -62,6 +76,8 @@ def seed() -> dict:
     ensure_submission_rows(cohort_id)
 
     def set_(student, a, status, **extra):
+        """Set one student's submission for assignment key `a`, as if David had checked it 2 hours ago.
+        Keyword arguments override or add columns (e.g. due_override_at, revision_items)."""
         fields = {"status": status, "verified_by": david, "verified_at": ago(2 * HOUR), "status_source": "tutor",
                   "updated_at": now_iso()} | extra
         cols = ", ".join(f"{k} = ?" for k in fields)
@@ -93,18 +109,22 @@ def seed() -> dict:
     set_(S["ian"], "p1", "outstanding", due_override_at=ahead(3 * DAY), override_reason="extension")
 
     def ticket(student, skill, a, created, trying, error, tried, assignee, status="awaiting_tutor"):
+        """Insert a support ticket (optionally linked to assignment key `a`). Returns the ticket id."""
         return run("""INSERT INTO tickets (student_id, cohort_id, skill, trying_to_do, error_text, tried, assignment_id,
                       status, assignee_id, created_at, awaiting_since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                    student, cohort_id, skill, trying, error, tried, A[a] if a else None, status, assignee, created, created).lastrowid
 
+    # Three students hit the same PostgreSQL date error: enough to open a recurring issue (default threshold 3).
     copy_err = ('ERROR:  invalid input syntax for type date: "31/01/2024"\n'
                 'CONTEXT:  COPY sales, line 2, column order_date: "31/01/2024"')
     ticket(S["achieng"], "PostgreSQL imports", "w10", ago(2 * HOUR), "Import sales.csv into the sales table with \\copy for the Week 10 assignment.",
            copy_err, "Re-saved the CSV as UTF-8 and checked the column order.", david)
+    # Grace's ticket has waited four days with no reply → unanswered-ticket flag for the lead.
     ticket(S["grace"], "PostgreSQL imports", "w10", ago(4 * DAY), "Load the orders CSV into PostgreSQL using pgAdmin’s import tool.",
            copy_err, "Changed the column type to text — it imports but then I can’t filter by date.", wanjiru)
     ticket(S["samuel"], "PostgreSQL imports", None, ago(5 * HOUR), "Running COPY from the course dataset.",
            copy_err, "Searched the error, tried SET datestyle but not sure what value.", wanjiru)
+    # A resolved ticket with a tutor reply; the CTE help article below is linked to it.
     resolved = ticket(S["ian"], "CTEs", "w09", ago(9 * DAY), "Chain two CTEs to compute monthly revenue growth.",
                       'ERROR:  syntax error at or near "WITH"', "Checked commas.", wanjiru, status="resolved")
     replied = ago(9 * DAY - 3 * HOUR)
@@ -159,6 +179,7 @@ def seed() -> dict:
     ]:
         created = ago(days * DAY - 9 * HOUR)
         tid = ticket(S[student], skill, None, created, trying, "", "Searched the error and re-read the notes.", tutor, status="resolved")
+        # reply_h = hours to the first reply; slow ones (over 30h) are marked as escalated to the lead.
         replied_at = iso(now - days * DAY + 9 * HOUR + reply_h * HOUR)
         run("INSERT INTO ticket_messages (ticket_id, author_id, body, created_at) VALUES (?, ?, ?, ?)", tid, tutor,
             "Here’s what’s going on, and how to fix it. Try it and tell me if it works.", replied_at)
@@ -179,6 +200,7 @@ def seed() -> dict:
     # Office hours: two weeks of free slots for each tutor, some booked, and a history of past ones.
     from . import officehours as oh
     from .timeutil import EAT
+    # Slots start on the next weekday (in EAT), with a second session two weekdays after that.
     local = now.astimezone(EAT) + DAY
     while local.weekday() >= 5:
         local += DAY
@@ -193,6 +215,7 @@ def seed() -> dict:
         oh.create_slots(tutor, later.strftime("%Y-%m-%d"), start, end, 30, where, 2, at=now)
 
     def first_free(tutor):
+        """Id of the tutor's earliest open slot with no active booking."""
         return db.get("""SELECT sl.id FROM office_slots sl WHERE sl.tutor_id = ? AND sl.status = 'open'
                          AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.slot_id = sl.id AND b.status != 'cancelled')
                          ORDER BY sl.starts_at LIMIT 1""", tutor)["id"]
@@ -202,6 +225,8 @@ def seed() -> dict:
     oh.book(users_by_id[S["mercy"]], first_free(wanjiru), "Catching up on the Week 10 and 11 classes I missed.", at=now)
 
     def past_booking(tutor, student, days_ago, status, topic, note=None):
+        """Insert a slot at 14:00 EAT `days_ago` days back and a booking for it with the given status
+        (attended / no_show / booked); non-booked ones are marked by the tutor an hour after the start."""
         start = (now - days_ago * DAY).astimezone(EAT).replace(hour=14, minute=0, second=0, microsecond=0)
         sl = run("INSERT INTO office_slots (tutor_id, starts_at, ends_at, location, created_at) VALUES (?, ?, ?, ?, ?)",
                  tutor, iso(start), iso(start + timedelta(minutes=30)), "https://meet.google.com/lux-oh",
@@ -253,6 +278,7 @@ def seed() -> dict:
     for name, (past, current) in pulses.items():
         for week, score in zip(weeks, past):
             when = iso(parse(week + "T16:00:00+00:00") + 2 * DAY)  # Wednesday evening EAT
+            # A missed week: store only the check-in reminder, so the rules see two weeks asked and unanswered.
             if score is None:
                 run("""INSERT INTO notifications (user_id, kind, title, body, link, dedupe_key, created_at, email_status)
                        VALUES (?, 'checkin', 'How’s your week going? 30-second check-in', 'Weekly check-in reminder.', '/checkin', ?, ?, 'logged')""",
@@ -265,6 +291,7 @@ def seed() -> dict:
             run("""INSERT INTO checkins (student_id, week, confidence, hours, blockers, wants_contact, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""", S[name], this_week, score, hours, blockers or None, int(contact), ago(3 * HOUR))
     users_by_id = {r["id"]: r for r in db.all_("SELECT * FROM users")}
+    # Kevin's check-in goes through the real code path so his low confidence and request for contact raise a follow-up.
     ci.record(users_by_id[S["kevin"]], 2, "Under 3 hours", "I’m behind on Weeks 9 and 10 and work has been busy.", True, at=now)
 
     # Ratings for help on resolved tickets. Samuel waited two days and says so (→ follow-up for the lead).
@@ -272,6 +299,7 @@ def seed() -> dict:
                                          ("faith", "Git & GitHub", 5, ""), ("daniel", "Excel", 4, ""),
                                          ("samuel", "Joins", 2, "It took two days to get an answer and I lost time on the assignment.")]:
         t = db.get("SELECT * FROM tickets WHERE student_id = ? AND skill = ? AND status = 'resolved'", S[name], skill)
+        # The low rating is dated now (it raises a follow-up for the lead); the others an hour after the ticket was resolved.
         ci.rate_ticket(t, users_by_id[S[name]], rating, comment, at=now if rating <= 2 else parse(t["resolved_at"]) + HOUR)
 
     return run_rules()

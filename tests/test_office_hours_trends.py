@@ -1,4 +1,14 @@
-"""Office hours booking (slots, booking rules, cancellations, no-shows, reminders) and the Trends page."""
+"""Office hours booking (slots, booking rules, cancellations, no-shows, reminders) and the Trends page.
+
+Office hours: students book only their own tutor's free slots, need a topic, can hold at most two upcoming
+bookings; cancelling frees the slot; tutors add repeating slots (overlaps skipped) and need a reason to cancel a
+booked one; unmarked past bookings become a follow-up; the 2-hour reminder fires once; the .ics download is private.
+Trends: the page and CSV render for staff only, tutors stay scoped to their students, and the weekly figures match
+the classes, tickets and office hours in the demo seed.
+
+The `app` and `users` fixtures are imported from test_e2e. They are module-scoped, so this file gets its own fresh
+temp database with the demo seed and its own signed-in clients. Tests share that database and run in file order.
+"""
 from luxbound import trends
 from luxbound.rules import run_rules
 from luxbound.timeutil import HOUR, iso, parse, utcnow
@@ -8,6 +18,8 @@ OH = "/office-hours"
 
 
 def free_slot(tutor_email, nth=0):
+    """The id of a tutor's `nth` earliest future open slot that nobody has booked."""
+    # Free = open, in the future, and no booking on it except cancelled ones.
     rows = q("""SELECT sl.id FROM office_slots sl JOIN users t ON t.id = sl.tutor_id
                 WHERE t.email = ? AND sl.status = 'open' AND sl.starts_at > ?
                 AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.slot_id = sl.id AND b.status != 'cancelled')
@@ -16,12 +28,16 @@ def free_slot(tutor_email, nth=0):
 
 
 def booking_of(email):
+    """A student's most recent active (booked) booking, or None."""
     return q("""SELECT b.* FROM bookings b JOIN users u ON u.id = b.student_id
                 WHERE u.email = ? AND b.status = 'booked' ORDER BY b.id DESC""", email)
 
 
 # ── Office hours ────────────────────────────────────────────────────────────────────────
 def test_student_books_their_tutor_and_both_are_told(app, users):
+    """Achieng books David about her open ticket (pre-selected via ?ticket=): both are notified and David sees the
+    topic and ticket link. Kevin can't take the same slot, and Grace can't book a tutor who isn't hers.
+    """
     page = text(users["achieng"].get(OH))
     assert "David Mbogo" in page and "Book this slot" in page
     slot = free_slot("david@luxdevhq.test")
@@ -45,6 +61,7 @@ def test_student_books_their_tutor_and_both_are_told(app, users):
 
 
 def test_a_topic_is_required_and_two_upcoming_bookings_is_the_limit(app, users):
+    """A blank topic is refused; a third upcoming booking is refused and the page explains the limit."""
     k = users["kevin"]
     k.post(f"{OH}/book", {"slot_id": free_slot("david@luxdevhq.test"), "topic": "  "}, OH)
     assert not booking_of("kevin@students.test")
@@ -57,6 +74,7 @@ def test_a_topic_is_required_and_two_upcoming_bookings_is_the_limit(app, users):
 
 
 def test_student_cancels_and_the_slot_opens_again(app, users):
+    """Only the booked student can cancel their booking; the tutor is told and the slot is free again."""
     b = booking_of("kevin@students.test")
     # Another student can't cancel it.
     assert users["achieng"].post(f"{OH}/bookings/{b['id']}/cancel", {}, OH).status_code == 404
@@ -67,6 +85,10 @@ def test_student_cancels_and_the_slot_opens_again(app, users):
 
 
 def test_tutor_adds_weekly_slots_and_cancels_a_booked_one_with_a_reason(app, users):
+    """Two weeks of 10:00–11:00 in 30-minute slots make four slots; adding them again skips the overlaps; an end before
+    the start is an error; students can't add slots. Cancelling a booked slot needs a reason, other tutors can't do it,
+    and the student gets the reason.
+    """
     d = users["david"]
     day = local_in(12)[:10]
     d.post(f"{OH}/slots", {"day": day, "start": "10:00", "end": "11:00", "length": "30", "weeks": "2",
@@ -93,6 +115,9 @@ def test_tutor_adds_weekly_slots_and_cancels_a_booked_one_with_a_reason(app, use
 
 
 def test_unmarked_past_booking_becomes_a_follow_up_and_no_show_is_recorded(app, users):
+    """Faith's seeded past booking was never marked, so David has a follow-up. Only David can mark it; a no-show closes
+    the follow-up, sends Faith a note and shows on her record and timeline. Future bookings can't be marked yet.
+    """
     faith = user_id("faith@students.test")
     b = booking_of("faith@students.test")
     f = q("SELECT * FROM followups WHERE rule_key = ?", f"oh-mark:{b['id']}")
@@ -113,11 +138,15 @@ def test_unmarked_past_booking_becomes_a_follow_up_and_no_show_is_recorded(app, 
 
 
 def test_reminder_two_hours_before_and_calendar_file(app, users):
+    """Running the rules at different times before Daniel's booking: no reminder 3 hours before, exactly one inside the
+    2-hour window. The .ics file opens for Daniel and his tutor, not for other students.
+    """
     daniel = booking_of("daniel@students.test")
     start = parse(q("SELECT starts_at FROM office_slots WHERE id = ?", daniel["slot_id"])["starts_at"])
     run_rules(at=start - 3 * HOUR)
     assert not q("SELECT 1 FROM notifications WHERE dedupe_key = ?", f"oh-remind:{daniel['id']}")
     run_rules(at=start - 1 * HOUR)
+    # A second run inside the window must not send another reminder.
     run_rules(at=start - HOUR / 2)
     assert q("SELECT COUNT(*) AS n FROM notifications WHERE dedupe_key = ?", f"oh-remind:{daniel['id']}")["n"] == 1
 
@@ -131,6 +160,7 @@ def test_reminder_two_hours_before_and_calendar_file(app, users):
 
 
 def test_students_can_get_office_hours_in_the_portal_only(app, users):
+    """Office hours notices are optional emails: a student who unticks everything doesn't get them by email."""
     users["grace"].post("/account/notifications", {}, "/account")  # nothing ticked → portal only for optional notices
     grace = q("SELECT * FROM users WHERE email = 'grace@students.test'")
     from luxbound.prefs import wants_email
@@ -139,6 +169,9 @@ def test_students_can_get_office_hours_in_the_portal_only(app, users):
 
 # ── Trends ──────────────────────────────────────────────────────────────────────────────
 def test_trends_page_and_csv(app, users):
+    """The lead's Trends page has charts and number tables; the 4-week CSV has a header and four rows; students get 403;
+    a tutor who tries the lead's tutor filter still only sees their own students.
+    """
     page = text(users["lead"].get("/trends"))
     assert "<svg" in page and "Live class attendance" in page and "Tickets answered within 1 working day" in page
     assert "Show the numbers" in page
@@ -151,6 +184,9 @@ def test_trends_page_and_csv(app, users):
 
 
 def test_trend_numbers_match_the_seeded_classes_and_tickets(app):
+    """`trends.compute` over every student matches the seed: weekly attendance rates, at least six tickets, a slow reply
+    counted as outside one working day, eight weeks ending with "This week", and attended office hours.
+    """
     ids = [r["id"] for r in __import__("luxbound.db", fromlist=["all_"]).all_("SELECT id FROM users WHERE role = 'student'")]
     d = trends.compute(ids, 8, utcnow())
     rates = [a["rate"] for a in d["attendance"] if a["rate"] is not None]

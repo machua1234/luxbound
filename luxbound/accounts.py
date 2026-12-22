@@ -1,4 +1,13 @@
-"""Invites, reset links and account changes."""
+"""Invites, reset links and account changes.
+
+Account actions shared by the staff management pages (`views/manage.py`, `views/staff.py`, `views/workload.py`) and the
+roster import (`imports.py`):
+- invites and password-reset links: a one-time token from `auth.issue_token()`, delivered as a notification (and email)
+  that links to /set-password,
+- activating / deactivating an account (deactivating also ends their sessions and closes follow-ups about them),
+- moving a student to another tutor, carrying over the old tutor's open follow-ups and tickets.
+Changes to students are written to their activity timeline with `log_activity()`.
+"""
 from .auth import issue_token
 from .db import get, log_activity, run, tx
 from .notify import notify
@@ -6,6 +15,7 @@ from .timeutil import now_iso
 
 
 def send_invite(user_id: int):
+    """Email/notify a new user a welcome message with a set-password link (token valid for 14 days)."""
     token = issue_token(user_id, "invite", 14)
     notify(user_id, "account", "Welcome to LuxDevHQ Progress & Support",
            "This portal shows your required assignments and projects, what’s still outstanding, and lets you report "
@@ -15,6 +25,7 @@ def send_invite(user_id: int):
 
 
 def send_reset(user_id: int):
+    """Send a password-reset link (token valid for 1 day, matching the "24 hours" in the message)."""
     token = issue_token(user_id, "reset", 1)
     notify(user_id, "account", "Reset your password",
            "Use the link below to choose a new password. It expires in 24 hours.",
@@ -34,10 +45,12 @@ def send_signin_link(user_id: int) -> str:
 def set_active(user_id: int, active: bool, note: str, actor_id=None):
     """Deactivating signs the person out everywhere and closes the follow-ups about them."""
     run("UPDATE users SET active = ? WHERE id = ?", 1 if active else 0, user_id)
+    # Only students have an activity timeline, so staff changes are not logged there.
     if get("SELECT 1 FROM users WHERE id = ? AND role = 'student'", user_id):
         log_activity(user_id, actor_id, "reactivated" if active else "deactivated",
                      "Account reactivated" if active else "Account deactivated: signed out, no more reminders")
     if not active:
+        # Deleting their login sessions signs them out on every device.
         run("DELETE FROM sessions WHERE user_id = ?", user_id)
         run("""UPDATE followups SET status = 'done', done_at = ?, done_note = ?
                WHERE status = 'open' AND student_id = ?""", now_iso(), note, user_id)
@@ -55,6 +68,7 @@ def reassign_student(student_id: int, tutor_id, actor) -> bool:
     moved_f = moved_t = 0
     with tx():
         run("UPDATE users SET tutor_id = ? WHERE id = ?", tutor_id, student_id)
+        # Only hand over work when moving between two tutors; with no new tutor it stays where it is.
         if old and new:
             moved_f = run("UPDATE followups SET owner_id = ? WHERE student_id = ? AND owner_id = ? AND status = 'open'",
                           new["id"], student_id, old).rowcount
@@ -73,6 +87,7 @@ def reassign_student(student_id: int, tutor_id, actor) -> bool:
                      f"Tutor changed from {was} to {now} by {actor['first_name'] if actor else 'the system'}"
                      + (f"; moved {' and '.join(extra)}" if extra else ""))
     if new:
+        # Timestamp in the dedupe keys: the same student can be moved to the same tutor again later and still notify.
         staff_alert(new["id"], f"New student: {name}",
                     f"{name} is now assigned to you (previously {was})."
                     + (f" {' and '.join(extra).capitalize()} moved to you." if extra else "")

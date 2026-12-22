@@ -1,4 +1,13 @@
-"""Cohort lead: manage assignments, students and staff without CSV files."""
+"""Cohort lead: manage assignments, students and staff without CSV files.
+
+- /assignments/new and /assignments/<id>/edit (lead only): add or change an assignment. After saving, every active
+  student in the cohort gets a submission row (ensure_submission_rows) and the early-warning rules run straight away
+  so reminders and flags use the new deadline.
+- /students/new (lead only): add one student, log it on their timeline and email them an invite to set a password.
+- /users/<id>/active (lead only): deactivate or reactivate anyone except yourself (accounts.set_active).
+- /users/<id>/send-link (lead, or a tutor for a student they can see): email an invite or a password reset link.
+Writes to an archived cohort are blocked earlier by cohorts.guard_staff_writes.
+"""
 import re
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request
@@ -20,6 +29,9 @@ staff_only = role_required("tutor", "lead")
 
 # ── Assignments ─────────────────────────────────────────────────────────────────────────
 def read_assignment_form():
+    """Read the assignment form into a dict ready for the assignments table, plus a list of error messages.
+    Codes are upper-cased with spaces turned into dashes; the deadline is converted from EAT input to UTC ISO;
+    deliverables (one per line or separated by ;) are stored as one "; "-joined string."""
     data = dict(
         cohort_id=request.form.get("cohort_id", type=int),
         code=re.sub(r"\s+", "-", form("code").upper()),
@@ -47,6 +59,8 @@ def read_assignment_form():
 
 
 def assignment_form(a, errors=None, status=200):
+    """Render the add/edit assignment form for values `a` (a DB row or the submitted dict).
+    The cohort list shows active cohorts plus this assignment's own cohort, even if it is archived."""
     return render_template(
         "assignment_form.html", active="/assignments", a=a, errors=errors or [],
         cohorts=all_("SELECT * FROM cohorts WHERE status = 'active' OR id = ? ORDER BY id DESC", a.get("cohort_id") if a else None),
@@ -58,6 +72,7 @@ def assignment_form(a, errors=None, status=200):
 @bp.get("/assignments/new")
 @lead_only
 def assignment_new():
+    """Lead: blank assignment form, required by default, in the cohort currently in view."""
     cohort = {"id": default_cohort_id()}
     return assignment_form({"cohort_id": cohort["id"] if cohort else None, "required": 1, "kind": "assignment"})
 
@@ -65,6 +80,8 @@ def assignment_new():
 @bp.post("/assignments/new")
 @lead_only
 def assignment_create():
+    """Lead: add an assignment (the code must be unique within the cohort), create submission rows for every active
+    student, run the rules, then go to the assignment's page."""
     data, errors = read_assignment_form()
     if not errors and get("SELECT 1 FROM assignments WHERE cohort_id = ? AND code = ?", data["cohort_id"], data["code"]):
         errors.append(f"Code {data['code']} is already used in this cohort.")
@@ -83,6 +100,7 @@ def assignment_create():
 @bp.get("/assignments/<int:aid>/edit")
 @lead_only
 def assignment_edit(aid):
+    """Lead: edit form for an existing assignment (404 if it doesn't exist)."""
     a = get("SELECT * FROM assignments WHERE id = ?", aid)
     if not a:
         abort(404)
@@ -92,6 +110,8 @@ def assignment_edit(aid):
 @bp.post("/assignments/<int:aid>/edit")
 @lead_only
 def assignment_update(aid):
+    """Lead: save changes to an assignment (its cohort can't change) and rerun the rules so reminders follow a new
+    deadline. Students with an approved extension keep their own deadline."""
     old = get("SELECT * FROM assignments WHERE id = ?", aid)
     if not old:
         abort(404)
@@ -114,6 +134,7 @@ def assignment_update(aid):
 
 # ── Students ────────────────────────────────────────────────────────────────────────────
 def student_form(values, errors=None, status=200):
+    """Render the add-student form with the active cohorts and active tutors to choose from."""
     return render_template("student_form.html", active="/students", v=values, errors=errors or [],
                            cohorts=all_("SELECT * FROM cohorts WHERE status = 'active' ORDER BY id DESC"),
                            tutors=all_("SELECT * FROM users WHERE role = 'tutor' AND active = 1 ORDER BY first_name")), status
@@ -122,6 +143,7 @@ def student_form(values, errors=None, status=200):
 @bp.get("/students/new")
 @lead_only
 def student_new():
+    """Lead: blank add-student form, with the cohort currently in view selected."""
     cohort = {"id": default_cohort_id()}
     return student_form({"cohort_id": cohort["id"] if cohort else None})
 
@@ -129,6 +151,8 @@ def student_new():
 @bp.post("/students/new")
 @lead_only
 def student_create():
+    """Lead: add a student (unique email, a cohort, optional tutor). Creates their submission rows, adds a timeline
+    entry and emails an invite link so they can set a password. The account has no password until then."""
     v = dict(email=form("email").lower(), first_name=form("first_name"), last_name=form("last_name"),
              cohort_id=request.form.get("cohort_id", type=int), tutor_id=request.form.get("tutor_id", type=int))
     errors = []
@@ -158,6 +182,9 @@ def student_create():
 @bp.post("/users/<int:uid>/active")
 @lead_only
 def user_active(uid):
+    """Lead: deactivate (form active=0) or reactivate (active=1) any user except themselves.
+    Deactivating signs them out and closes follow-ups about them (accounts.set_active); reactivating a student
+    fills in any submission rows they are missing. Redirects to the safe "back" page or /admin."""
     u = get("SELECT * FROM users WHERE id = ?", uid)
     if not u:
         abort(404)
@@ -175,6 +202,9 @@ def user_active(uid):
 @bp.post("/users/<int:uid>/send-link")
 @staff_only
 def user_send_link(uid):
+    """Email an active user an invite (no password yet) or a password reset link.
+    The lead can do this for anyone; a tutor only for students they can see. Anyone else gets 404, not 403,
+    so the route doesn't reveal which users exist."""
     u = get("SELECT * FROM users WHERE id = ? AND active = 1", uid)
     if not u:
         abort(404)

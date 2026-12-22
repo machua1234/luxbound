@@ -1,4 +1,18 @@
-"""Office hours: tutors publish 1:1 slots; students book one about a ticket, a catch-up plan or anything else."""
+"""Office hours: tutors publish 1:1 slots; students book one about a ticket, a catch-up plan or anything else.
+
+Routes:
+- GET  /office-hours                         students see their tutor's free slots and their bookings; staff see
+                                             booked, to-mark, open and recent slots (`student_view` / `staff_view`)
+- POST /office-hours/slots                   tutor only: add slots (optionally repeating weekly)
+- POST /office-hours/slots/<id>/cancel       the slot's tutor or the lead: cancel a slot, telling any booked student
+- POST /office-hours/book                    student only: book a slot
+- POST /office-hours/bookings/<id>/cancel    the student, their slot's tutor or the lead: cancel a booking
+- POST /office-hours/bookings/<id>/mark      the slot's tutor or the lead: attended / didn't come
+- GET  /office-hours/bookings/<id>.ics       a calendar file for an active booking
+
+The rules (who can book what, limits, notices, reminders) live in `luxbound/officehours.py`; these handlers check
+who is asking, call it, and turn its ValueError messages into flash messages.
+"""
 from datetime import timedelta
 from itertools import groupby
 
@@ -18,18 +32,25 @@ BOOK_AHEAD_DAYS = 21
 
 
 def _by_day(rows):
+    """Group slots (already sorted by start time) into [(day label, [slots])] for the page."""
     return [(day, list(items)) for day, items in groupby(rows, key=lambda r: oh.day_label(r["starts_at"]))]
 
 
 @bp.get("/office-hours")
 @login_required
 def index():
+    """Office hours page: the student view for students, the staff view for tutors and the lead."""
     return student_view() if g.user["role"] == "student" else staff_view()
 
 
 def student_view():
+    """Free slots of the student's tutor(s) from an hour from now up to 21 days ahead, the student's own bookings, and
+    their open tickets and plans to link a booking to. `?ticket=` or `?plan=` pre-fill the topic. Booking is disabled
+    once they hold the maximum number of upcoming bookings.
+    """
     at = utcnow()
     tutors = oh.tutors_for(g.user)
+    # [0] matches nobody, so the IN (...) stays valid when the student has no tutor.
     ids = [t["id"] for t in tutors] or [0]
     available = oh.slots(f"sl.tutor_id IN ({','.join('?' * len(ids))}) AND sl.status = 'open' AND b.id IS NULL "
                          "AND sl.starts_at >= ? AND sl.starts_at <= ?",
@@ -51,6 +72,10 @@ def student_view():
 
 
 def staff_view():
+    """The staff page. Tutors see their own slots; the lead sees everyone's, or one tutor's with `?tutor=`.
+    Shows upcoming bookings, finished bookings still to mark, open slots for the next 28 days and the last 21 days of
+    outcomes. The add-slots form defaults to the next weekday, and only tutors can add slots.
+    """
     at = utcnow()
     now = iso(at)
     tutors = all_("SELECT * FROM users WHERE role = 'tutor' AND active = 1 ORDER BY first_name")
@@ -58,6 +83,7 @@ def staff_view():
         tutor_id = g.user["id"]
     else:
         tutor_id = request.args.get("tutor", type=int)
+    # No tutor picked (lead only) means every tutor's slots.
     scope, params = ("sl.tutor_id = ?", [tutor_id]) if tutor_id else ("1 = 1", [])
     booked = oh.slots(f"{scope} AND b.id IS NOT NULL AND b.status = 'booked' AND sl.ends_at > ?", *params, now)
     to_mark = oh.slots(f"{scope} AND b.status = 'booked' AND sl.starts_at <= ? AND sl.ends_at <= ?", *params, now, now)
@@ -74,6 +100,7 @@ def staff_view():
         row["no_shows"] = oh.no_shows(row["student_id"])
         row["started"] = row["starts_at"] <= now
     nxt = (at.astimezone(EAT) + timedelta(days=1))
+    # Skip Saturday and Sunday.
     while nxt.weekday() >= 5:
         nxt += timedelta(days=1)
     return render_template("office_hours_staff.html", active="/office-hours", at=at, tutors=tutors, tutor_id=tutor_id,
@@ -85,6 +112,9 @@ def staff_view():
 @bp.post("/office-hours/slots")
 @tutor_only
 def add_slots():
+    """Tutor only: create slots from the form (day, start and end time, slot length, location, number of weeks).
+    Past and overlapping slots are skipped and the message says how many.
+    """
     try:
         created, skipped = oh.create_slots(
             g.user["id"], form("day"), form("start"), form("end"), request.form.get("length", type=int),
@@ -99,6 +129,7 @@ def add_slots():
 
 
 def _slot_for_staff(slot_id):
+    """A slot the user may manage: their own, or any slot for the lead. 404 if missing, 403 otherwise."""
     slot = get("SELECT * FROM office_slots WHERE id = ?", slot_id)
     if not slot:
         abort(404)
@@ -110,6 +141,7 @@ def _slot_for_staff(slot_id):
 @bp.post("/office-hours/slots/<int:slot_id>/cancel")
 @staff_only
 def cancel_slot(slot_id):
+    """Cancel a slot (with a reason). If it was booked, the student is told. Cancelling twice does nothing."""
     slot = _slot_for_staff(slot_id)
     if slot["status"] == "cancelled":
         return redirect("/office-hours")
@@ -125,6 +157,7 @@ def cancel_slot(slot_id):
 @bp.post("/office-hours/book")
 @login_required
 def book():
+    """Student only: book a slot, optionally linked to one of their tickets or catch-up plans."""
     if g.user["role"] != "student":
         abort(403)
     try:
@@ -138,6 +171,9 @@ def book():
 
 
 def _booking_for(bid, manage=False):
+    """A booking the user may see. With `manage=True`, only the slot's tutor or the lead (403 for the student).
+    Otherwise the booked student may see it too; anyone else gets a 404.
+    """
     b = oh.booking(bid)
     if not b:
         abort(404)
@@ -152,6 +188,9 @@ def _booking_for(bid, manage=False):
 @bp.post("/office-hours/bookings/<int:bid>/cancel")
 @login_required
 def cancel_booking(bid):
+    """Cancel a booking (student or staff). The other side is told and the slot opens again. A student cancelling close
+    to the start gets a gentle reminder to cancel earlier.
+    """
     b = _booking_for(bid)
     try:
         late = oh.cancel_booking(b, g.user, form("reason")[:300])
@@ -169,6 +208,7 @@ def cancel_booking(bid):
 @bp.post("/office-hours/bookings/<int:bid>/mark")
 @staff_only
 def mark(bid):
+    """Staff: mark a booking as attended or no-show, with an optional note."""
     b = _booking_for(bid, manage=True)
     try:
         oh.mark(b, g.user, request.form.get("status", ""), form("note"))
@@ -182,6 +222,7 @@ def mark(bid):
 @bp.get("/office-hours/bookings/<int:bid>.ics")
 @login_required
 def calendar(bid):
+    """Download the booking as an .ics calendar file. Cancelled bookings have no calendar file."""
     b = _booking_for(bid)
     if b["status"] == "cancelled":
         abort(404)

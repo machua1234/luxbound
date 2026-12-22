@@ -1,4 +1,12 @@
-"""One student's full story: status changes, notices, tickets, plans and follow-ups, newest first."""
+"""One student's full story: status changes, notices, tickets, plans and follow-ups, newest first.
+
+Route: GET /students/<id>/timeline (tutor or lead who can see the student). `build_timeline` reads every table that
+records something about the student (submission events, notifications, tickets and replies, catch-up plans,
+follow-ups, attendance, office hours bookings, check-ins, ticket ratings and account activity) and turns each row
+into one or more events of the same shape. The page then filters them by group with `?show=`.
+Each event is a dict: at (UTC ISO time), group (one of FILTERS), icon, title, detail, link, who (actor) and tone
+(good / warn / bad / info, used for the colour).
+"""
 from flask import Blueprint, render_template, request
 
 from ..db import all_
@@ -14,18 +22,24 @@ FILTERS = [("all", "Everything"), ("work", "Submissions"), ("notices", "Notices 
 
 
 def _label(status):
+    """The readable name of a submission status, or the raw value (or a dash) if unknown."""
     return SUBMISSION_STATUSES.get(status, status or "—")
 
 
 def _short(text, n=180):
+    """Collapse whitespace and cut text to `n` characters with an ellipsis, for one-line event details."""
     text = " ".join((text or "").split())
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
 def build_timeline(student_id: int) -> list[dict]:
+    """Every event for a student, newest first. Read-only. A row can produce several events (e.g. a ticket being raised,
+    flagged and resolved); events whose time is empty are skipped, so only things that happened appear.
+    """
     ev = []
 
     def add(at, group, icon, title, detail="", link=None, who=None, tone=""):
+        """Append one event, unless `at` is empty (the thing hasn't happened yet)."""
         if at:
             ev.append(dict(at=at, group=group, icon=icon, title=title, detail=detail, link=link, who=who, tone=tone))
 
@@ -39,6 +53,7 @@ def build_timeline(student_id: int) -> list[dict]:
             e["actor"] or "Import", tone)
 
     for n in all_("SELECT * FROM notifications WHERE user_id = ?", student_id):
+        # Explain what happened to the email copy of this notice (if any).
         mail = {"sent": "emailed", "logged": "email recorded (no SMTP)", "failed": "email failed",
                 "portal_only": "portal only (student’s choice)", "skipped": "portal only"}.get(n["email_status"], "")
         tone = "bad" if n["kind"] == "overdue" else "warn" if n["kind"] in ("revision", "confirm_submission") else ""
@@ -51,6 +66,7 @@ def build_timeline(student_id: int) -> list[dict]:
         link = f"/support/{t['id']}"
         add(t["created_at"], "support", "🛟", f"Raised ticket #{t['id']} · {t['skill']}",
             _short(t["trying_to_do"]) + (f" (for {t['assignment_title']})" if t["assignment_title"] else ""), link, "Student")
+        # These two only show once the ticket was flagged / resolved, because add() skips empty times.
         add(t["escalated_at"], "support", "⚑", f"Ticket #{t['id']} flagged to the cohort lead",
             "No tutor reply within one working day", link, "Rules", "bad")
         add(t["resolved_at"], "support", "✅", f"Ticket #{t['id']} resolved", "", link, None, "good")
@@ -76,6 +92,7 @@ def build_timeline(student_id: int) -> list[dict]:
     for c in all_("""SELECT cs.title, cs.held_at, cs.id, a.status, a.source, u.first_name FROM attendance a
                      JOIN class_sessions cs ON cs.id = a.session_id LEFT JOIN users u ON u.id = a.recorded_by
                      WHERE a.student_id = ?""", student_id):
+        # The "who" shown below is the tutor for marks made in the portal, otherwise "Import" (Squad attendance CSV).
         tone = {"present": "good", "late": "info", "absent": "bad", "excused": ""}[c["status"]]
         add(c["held_at"], "attendance", "🎓", f"{c['title']}: {c['status']}",
             "from Squad import" if c["source"] == "import" else "", f"/attendance/{c['id']}",
@@ -114,6 +131,9 @@ def build_timeline(student_id: int) -> list[dict]:
 @bp.get("/students/<int:student_id>/timeline")
 @staff_only
 def timeline(student_id):
+    """The timeline page. `?show=` picks a group (unknown values fall back to everything); counts per group are shown on
+    the filter tabs. At most 300 events are rendered.
+    """
     s = load_student(student_id)
     show = request.args.get("show", "all")
     if show not in dict(FILTERS):

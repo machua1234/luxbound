@@ -1,4 +1,12 @@
-"""Command line: python -m luxbound [run|dev|seed|rules|backup|check|mail-test EMAIL]. With no command, runs the portal."""
+"""Command line: python -m luxbound [run|dev|seed|rules|backup|check|mail-test EMAIL]. With no command, runs the portal.
+
+Loads .env first, then either runs a one-off command (seed the demo, run the rules once, take a backup, print the
+production readiness checklist, send a test email) and exits, or starts the web server:
+- `run` (default) serves the app with waitress and starts a background thread that runs the early-warning rules
+  (rules.run_rules) and the nightly backup check (backup.maybe_nightly) every RULES_INTERVAL_MIN minutes.
+- `dev` uses Flask's reloading debug server instead.
+Imports of app modules happen inside functions so .env is loaded before any of them read environment variables.
+"""
 import argparse
 import json
 import os
@@ -16,7 +24,8 @@ def start_scheduler():
     every = float(os.environ.get("RULES_INTERVAL_MIN") or 15) * 60
 
     def loop():
-        time.sleep(3)
+        """Thread body: forever run the rules, then maybe take the nightly backup, then sleep. Errors are printed, not raised."""
+        time.sleep(3)  # give the server a moment to start before the first run
         while True:
             try:
                 print("[rules]", json.dumps(run_rules()), flush=True)
@@ -31,10 +40,12 @@ def start_scheduler():
                 print("[backup] failed:", err, file=sys.stderr, flush=True)
             time.sleep(every)
 
+    # Daemon thread, so it stops when the server process exits.
     threading.Thread(target=loop, name="rules", daemon=True).start()
 
 
 def main(argv=None):
+    """Parse the command line and run the chosen command; with no command, start the portal server."""
     load_dotenv()
     parser = argparse.ArgumentParser(prog="python -m luxbound", description="LuxDevHQ Progress & Support")
     sub = parser.add_subparsers(dest="cmd")
@@ -93,6 +104,7 @@ def main(argv=None):
         print(f"Sent to {args.email}.")
         return
 
+    # Used on the free Render demo, where the database is wiped on every restart.
     if os.environ.get("SEED_DEMO_IF_EMPTY", "").lower() == "true":
         from .db import get
         from .seed import seed
@@ -104,6 +116,8 @@ def main(argv=None):
     host = os.environ.get("HOST") or "127.0.0.1"
     app = create_app()
     if args.cmd == "dev":
+        # The reloader runs this code twice (a watcher and the real server). Only start the scheduler in the
+        # real server process, which Werkzeug marks with WERKZEUG_RUN_MAIN, so the rules don't run twice.
         if os.environ.get("WERKZEUG_RUN_MAIN") == "true":
             start_scheduler()
         app.run(host=host, port=port, debug=True)

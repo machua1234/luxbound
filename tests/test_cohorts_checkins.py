@@ -1,4 +1,17 @@
-"""Several cohorts (switcher, copying, archiving, read-only) and weekly check-ins / ticket ratings."""
+"""Several cohorts (switcher, copying, archiving, read-only) and weekly check-ins / ticket ratings.
+
+Cohorts: the archived Cohort 8 from the seed is hidden until picked in the switcher; its students and staff can't
+change anything and the rules skip it; Cohort 10 is copied from Cohort 9 with dates shifted and links rewritten;
+archiving needs the name typed and can be undone; an old database without the new columns is upgraded.
+Check-ins: one per week, low confidence or a contact request creates a tutor follow-up, two silent weeks do too
+(closed by checking in), low ticket ratings go to the lead, the Thursday nudge goes once to active cohorts only,
+and Trends includes both.
+
+The `app` and `users` fixtures are imported from test_e2e. They are module-scoped, so this file gets its own fresh
+temp database with the demo seed and its own signed-in clients. Tests share that database and run in file order.
+Some tests sign in with `fresh` instead of `users`, so the cohort switcher choice
+or the user's session doesn't leak into other tests.
+"""
 import sqlite3
 from datetime import datetime, timedelta
 
@@ -11,17 +24,22 @@ from test_e2e import Client, app, local_in, q, text, user_id, users  # noqa: F40
 
 
 def fresh(app, email):
+    """A new client signed in as `email`, separate from the shared `users` clients."""
     c = Client(app)
     c.login(email)
     return c
 
 
 def cohort(name):
+    """The cohort row with this name, or None."""
     return q("SELECT * FROM cohorts WHERE name = ?", name)
 
 
 # ── Cohorts ─────────────────────────────────────────────────────────────────────────────
 def test_archived_cohort_is_hidden_until_picked_in_the_switcher(app):
+    """The lead's Students list shows Cohort 9 only, until Cohort 8 is picked in the switcher (then it shows the archive,
+    read-only). Switching isn't audited, and clearing it goes back to active cohorts.
+    """
     lead = fresh(app, "lead@luxdevhq.test")
     page = text(lead.get("/students"))
     assert "Achieng" in page and "Brian" not in page
@@ -36,6 +54,7 @@ def test_archived_cohort_is_hidden_until_picked_in_the_switcher(app):
 
 
 def test_archived_students_can_look_but_not_change_anything(app):
+    """An archived student sees their record but can't raise tickets or check in."""
     brian = fresh(app, "brian@students.test")
     page = text(brian.get("/progress"))
     assert "Cohort 8 has finished" in page and "Weekly check-in" not in page
@@ -47,6 +66,9 @@ def test_archived_students_can_look_but_not_change_anything(app):
 
 
 def test_staff_cannot_change_archived_records_and_rules_skip_them(app, users):
+    """The lead can't change an archived submission or add an assignment to an archived cohort, and even an outstanding
+    past-due record there gets no overdue notice. The record is put back afterwards.
+    """
     brian = user_id("brian@students.test")
     sub = q("SELECT s.* FROM submissions s WHERE student_id = ? LIMIT 1", brian)
     users["lead"].post(f"/submissions/{sub['id']}/status", {"status": "outstanding"}, "/students")
@@ -62,6 +84,9 @@ def test_staff_cannot_change_archived_records_and_rules_skip_them(app, users):
 
 
 def test_start_a_new_cohort_from_the_last_one(app, users):
+    """Starting Cohort 10 from Cohort 9 copies every assignment and class, moves the first item to the chosen start date,
+    keeps the gaps and time of day, and rewrites the Squad links. A second cohort with the same name (any case) is refused.
+    """
     lead = users["lead"]
     assert "Start a new cohort" in text(lead.get("/admin/cohorts"))
     start = local_in(60)[:10]
@@ -85,6 +110,7 @@ def test_start_a_new_cohort_from_the_last_one(app, users):
 
 
 def test_archive_needs_the_name_typed_and_can_be_undone(app, users):
+    """Archiving only works with the exact name typed; tutors can't reopen; the lead can."""
     lead = users["lead"]
     c10 = cohort("Cohort 10")
     lead.post(f"/admin/cohorts/{c10['id']}/archive", {"confirm": "yes"}, "/admin/cohorts")
@@ -97,8 +123,12 @@ def test_archive_needs_the_name_typed_and_can_be_undone(app, users):
 
 
 def test_old_databases_get_the_new_cohort_columns(tmp_path, monkeypatch):
+    """A database made before cohort archiving (no `status` column) is migrated on first use, and existing cohorts are
+    active. Uses its own temp file, not the shared app database.
+    """
     path = tmp_path / "old.db"
     c = sqlite3.connect(path)
+    # The cohorts table as it was before the status column existed.
     c.execute("CREATE TABLE cohorts (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL)")
     c.execute("INSERT INTO cohorts (name, created_at) VALUES ('Cohort 7', '2026-01-01T00:00:00.000Z')")
     c.commit()
@@ -112,6 +142,10 @@ def test_old_databases_get_the_new_cohort_columns(tmp_path, monkeypatch):
 
 # ── Weekly check-ins ────────────────────────────────────────────────────────────────────
 def test_check_in_card_and_low_confidence_reaches_the_tutor(app, users):
+    """The check-in card shows on My Progress. Confidence 4 creates nothing; changing it to 1 the same week updates the
+    one check-in and gives the tutor a follow-up with the blocker, shown on the record and Students list. Staff can't
+    check in.
+    """
     assert "This week’s check-in" in text(users["achieng"].get("/progress"))
     faith = fresh(app, "faith@students.test")
     assert "How confident do you feel" in text(faith.get("/progress"))
@@ -131,6 +165,7 @@ def test_check_in_card_and_low_confidence_reaches_the_tutor(app, users):
 
 
 def test_asking_for_contact_is_flagged_even_when_confident(app, users):
+    """Kevin's seeded check-in asks for contact, which creates a follow-up whatever the confidence."""
     kevin = user_id("kevin@students.test")
     f = q("SELECT * FROM followups WHERE kind = 'checkin_low' AND student_id = ?", kevin)
     assert f and "get in touch" in f["next_action"]
@@ -138,6 +173,7 @@ def test_asking_for_contact_is_flagged_even_when_confident(app, users):
 
 
 def test_two_silent_weeks_flag_the_tutor_and_checking_in_closes_it(app):
+    """Mercy (seeded with no check-ins) has a silent-weeks follow-up for her tutor; checking in closes it."""
     mercy = user_id("mercy@students.test")
     f = q("SELECT * FROM followups WHERE kind = 'checkin_silent' AND student_id = ? AND status = 'open'", mercy)
     assert f and f["owner_id"] == user_id("wanjiru@luxdevhq.test")
@@ -146,6 +182,9 @@ def test_two_silent_weeks_flag_the_tutor_and_checking_in_closes_it(app):
 
 
 def test_ticket_rating_low_scores_go_to_the_lead(app, users):
+    """Only the ticket's student can rate it, and only once (a second rating is ignored). A 2 creates a follow-up for the
+    lead; the tutor sees the rating on the ticket and Workload shows ratings.
+    """
     t = q("""SELECT t.* FROM tickets t JOIN users u ON u.id = t.student_id WHERE u.email = 'achieng@students.test'
              AND t.status = 'resolved' AND t.first_reply_at IS NOT NULL""")
     page = text(users["achieng"].get(f"/support/{t['id']}"))
@@ -161,7 +200,11 @@ def test_ticket_rating_low_scores_go_to_the_lead(app, users):
 
 
 def test_thursday_nudge_once_per_week_and_not_for_archived_cohorts(app):
+    """Running the rules twice on next week's Thursday after 16:00 EAT asks each active student once, and no one in the
+    archived cohort.
+    """
     local = utcnow().astimezone(EAT)
+    # Monday of this week + 10 days = next week's Thursday, at 17:00 EAT (after the 16:00 nudge time).
     next_thursday = (local - timedelta(days=local.weekday()) + timedelta(days=10)).replace(hour=17, minute=0)
     run_rules(at=next_thursday)
     run_rules(at=next_thursday + timedelta(hours=2))
@@ -175,7 +218,20 @@ def test_thursday_nudge_once_per_week_and_not_for_archived_cohorts(app):
 
 
 def test_trends_include_check_ins_and_ratings(app, users):
+    """Trends has check-in and rating sections, and the CSV has their columns."""
     page = text(users["lead"].get("/trends"))
     assert "Weekly check-ins" in page and "How students rated ticket help" in page
     csv_ = text(users["lead"].get("/trends.csv"))
     assert "Average confidence" in csv_.splitlines()[0]
+
+
+def test_overview_late_follow_ups_only_show_the_chosen_cohort(app, users):
+    """A late follow-up for another cohort's student doesn't appear on this cohort's Overview."""
+    c9, c10 = cohort("Cohort 9"), cohort("Cohort 10")
+    peter = user_id("peter@students.test")
+    run("UPDATE users SET cohort_id = ? WHERE id = ?", c10["id"], peter)
+    run("""INSERT INTO followups (kind, owner_id, student_id, next_action, due_at, created_at)
+           VALUES ('catch_up', ?, ?, 'Late follow-up for Cohort 10 only', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z')""",
+        user_id("lead@luxdevhq.test"), peter)
+    assert "Late follow-up for Cohort 10 only" not in text(users["lead"].get(f"/overview?cohort={c9['id']}"))
+    assert "Late follow-up for Cohort 10 only" in text(users["lead"].get(f"/overview?cohort={c10['id']}"))

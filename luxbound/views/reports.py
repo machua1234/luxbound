@@ -1,4 +1,13 @@
-"""CSV downloads for tutors (their own students) and the cohort lead (everyone)."""
+"""CSV downloads for tutors (their own students) and the cohort lead (everyone).
+
+Routes (tutor or lead):
+- GET /reports/progress.csv   one row per required item per student: deadline, why it changed, status, how it's
+                              shown, overdue, revision items, student note and when it was verified
+- GET /reports/tickets.csv    one row per ticket the user can see
+
+Both reuse the same scoping as the pages (`scoped_submissions`, `visible_tickets`), so a download never shows more
+than the user could see on screen. `csv_response` is also used by the Trends download.
+"""
 import csv
 import io
 
@@ -24,6 +33,9 @@ def cell(value):
 
 
 def csv_response(name, header, rows):
+    """Build a CSV download named `<name>-<today in EAT>.csv`. Every cell goes through `cell()` for CSV-injection safety.
+    A UTF-8 byte order mark is added at the start so Excel opens accented names correctly, and the response isn't cached.
+    """
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(header)
@@ -36,12 +48,14 @@ def csv_response(name, header, rows):
 
 
 def status_label(status):
+    """The readable name of a submission status, or the raw value if unknown."""
     return SUBMISSION_STATUSES.get(status, status)
 
 
 @bp.get("/reports/progress.csv")
 @staff_only
 def progress_csv():
+    """Download every required submission the user can see, in the switcher's cohorts."""
     at = utcnow()
     rows = []
     for s in scoped_submissions(g.user, at):
@@ -59,6 +73,7 @@ def progress_csv():
 @bp.get("/reports/tickets.csv")
 @staff_only
 def tickets_csv():
+    """Download every ticket the user can see, whatever its status."""
     rows = [[
         t["id"], f"{t['first_name']} {t['last_name']}", t["skill"], t["trying_to_do"], t["status"].replace("_", " "),
         t["assignment_title"] or "", t["assignee_name"] or "", fmt(t["created_at"]),

@@ -1,4 +1,13 @@
-"""Cohort lead: how much each tutor is carrying, how fast they reply, and moving students between them."""
+"""Cohort lead: how much each tutor is carrying, how fast they reply, and moving students between them.
+
+Routes (lead only):
+- GET  /workload        one row per active tutor: students, overdue work, items to verify and review, tickets waiting
+                        (and flagged), open and late follow-ups, first-reply times and ticket ratings over the last
+                        30 days, plus every student in view so they can be moved
+- POST /workload/move   move the ticked students to another tutor (open follow-ups and tickets move with them)
+
+Everything is limited to the cohorts picked in the header's cohort switcher.
+"""
 from datetime import timedelta
 from statistics import median
 
@@ -17,6 +26,12 @@ REPLY_WINDOW_DAYS = 30
 
 
 def tutor_load(at):
+    """Work out the workload table at time `at`. Returns (rows, students, tutors): one row of figures per active tutor,
+    the students in view (each with an `overdue` count added), and the tutor list.
+
+    A tutor is "stretched" if they have late follow-ups, much more open work than average, or noticeably more students
+    than average. This flag only makes sense with more than one tutor.
+    """
     tutors = all_("SELECT * FROM users WHERE role = 'tutor' AND active = 1 ORDER BY first_name")
     c_sql, c_ids = in_view_sql("u.cohort_id")
     students = all_(f"SELECT * FROM users u WHERE role = 'student' AND active = 1 AND {c_sql} ORDER BY first_name, last_name", *c_ids)
@@ -34,13 +49,16 @@ def tutor_load(at):
     followups = all_("SELECT * FROM followups WHERE status = 'open'")
 
     def handler(t):  # the assignee if there is one, otherwise the student's tutor
+        """Who is answerable for a ticket: the assignee if there is one, otherwise the student's tutor."""
         return t["assignee_id"] or t["tutor_id"]
 
     rows = []
     for t in tutors:
         mine = [s for s in subs if s["tutor_id"] == t["id"]]
+        # Hours from a ticket being raised to the first tutor reply, for tickets this tutor handled.
         hours = [(parse(x["first_reply_at"]) - parse(x["created_at"])).total_seconds() / 3600
                  for x in replied if handler(x) == t["id"]]
+        # Replies that came within one working day (Mon–Fri, EAT), the same target the rules engine uses.
         in_sla = sum(1 for x in replied if handler(x) == t["id"]
                      and parse(x["first_reply_at"]) <= add_working_days(x["created_at"], 1))
         my_waiting = [x for x in waiting if handler(x) == t["id"]]
@@ -83,6 +101,7 @@ def tutor_load(at):
 @bp.get("/workload")
 @lead_only
 def workload():
+    """The workload page. Students without a current active tutor are listed separately as unassigned."""
     at = utcnow()
     rows, students, tutors = tutor_load(at)
     names = {t["id"]: t["first_name"] for t in tutors}
@@ -94,6 +113,9 @@ def workload():
 @bp.post("/workload/move")
 @lead_only
 def move():
+    """Move the ticked students to the chosen active tutor via `accounts.reassign_student`, which also moves follow-ups and
+    tickets and notifies everyone. Students already with that tutor are skipped and not counted.
+    """
     tutor_id = request.form.get("tutor_id", type=int)
     tutor = get("SELECT * FROM users WHERE id = ? AND role = 'tutor' AND active = 1", tutor_id) if tutor_id else None
     ids = [int(x) for x in request.form.getlist("ids") if x.isdigit()]

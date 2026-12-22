@@ -1,4 +1,13 @@
-"""What a submission's status means right now, and what the student should do next."""
+"""What a submission's status means right now, and what the student should do next.
+
+Pure helpers with no DB access, shared by the views, the rules engine (`rules.py`), the weekly digest and templates:
+- the label maps for submission and ticket statuses, and the default skill list for tickets,
+- `derive()`, which turns a stored status plus the deadline into display flags (overdue, needs_confirm, tone, labels),
+- next-step sentences for students and staff.
+
+Key idea: the portal never accuses a student of missing work on its own. A deadline passing only makes an item
+"needs confirm"; it becomes "overdue" only once a tutor (or a reliable Squad export) has set it to `outstanding`.
+"""
 import re
 from datetime import datetime
 
@@ -39,6 +48,9 @@ def derive(row, at: datetime | None = None) -> dict:
     """
     overdue: deadline passed AND a tutor (or a reliable export) confirmed no submission.
     needs_confirm: deadline passed but nobody has checked — we ask, we don't accuse.
+
+    Returns a dict with the flags (due, past, soon, overdue, needs_confirm, done, owing) plus `tone` (CSS badge colour),
+    `label` (student wording) and `staff` (staff wording). The checks below run in priority order; first match wins.
     """
     at = at or utcnow()
     due = effective_due(row)
@@ -49,6 +61,7 @@ def derive(row, at: datetime | None = None) -> dict:
     d = dict(due=due, past=past, soon=soon, overdue=False, needs_confirm=False, done=False, owing=s in OWING)
 
     def out(tone, label, staff, **extra):
+        """The base flags plus display fields; `extra` overrides individual flags (e.g. overdue=True)."""
         return {**d, "tone": tone, "label": label, "staff": staff, **extra}
 
     if s == "approved":
@@ -63,6 +76,7 @@ def derive(row, at: datetime | None = None) -> dict:
         if past:
             return out("warn", "Resubmission deadline passed — confirm", "Revision deadline passed — verify", needs_confirm=True)
         return out("warn", "Revision requested", "Revision requested")
+    # Past the deadline but not confirmed by anyone ("not_checked"): ask, don't mark overdue.
     if past:
         return out("warn", "Please confirm your submission", "Past deadline — needs verification", needs_confirm=True)
     if soon:
@@ -71,10 +85,12 @@ def derive(row, at: datetime | None = None) -> dict:
 
 
 def split_items(text: str | None) -> list[str]:
+    """Split a deliverables / revision list stored as one string (separated by ';' or newlines) into clean items."""
     return [s.strip() for s in re.split(r"[;\n]", text or "") if s.strip()]
 
 
 def deliverables_phrase(deliverables: str | None) -> str:
+    """Deliverables as readable English for messages: "GitHub link, README and screenshot", or "submission" if none."""
     items = split_items(deliverables)
     if not items:
         return "submission"
@@ -84,6 +100,7 @@ def deliverables_phrase(deliverables: str | None) -> str:
 
 
 def student_next_step(row, d) -> str:
+    """The one sentence telling the student what to do now, given a submission row and its `derive()` result."""
     what = deliverables_phrase(row.get("deliverables"))
     status = row["status"]
     if d["done"]:
@@ -104,6 +121,7 @@ def student_next_step(row, d) -> str:
 
 
 def staff_next_step(row, d) -> str:
+    """The matching sentence for tutors and the lead: what they should do about this submission now."""
     if row["status"] == "student_claimed":
         return "The student says they submitted. Check Squad and mark it Awaiting review, or No submission."
     if d["needs_confirm"]:

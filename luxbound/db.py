@@ -1,4 +1,13 @@
-"""SQLite access. One connection per thread; the schema is created on first use."""
+"""SQLite access. One connection per thread; the schema is created on first use.
+
+Every other module uses the small helpers here instead of sqlite3 directly:
+- `get(sql, *params)` returns one row as a dict (or None), `all_(...)` a list of dicts, `run(...)` the cursor
+  (for INSERT/UPDATE/DELETE, `lastrowid` and `rowcount`).
+- `tx()` wraps several writes in one transaction; nested `tx()` calls join the outer one.
+The connection is in autocommit mode (isolation_level=None), so each statement outside `tx()` commits on its own.
+The first connection to a database file turns on WAL mode, runs `_migrate` for columns added later, then runs
+SCHEMA (all CREATE ... IF NOT EXISTS, so it's safe on an existing database). DB_PATH picks the file.
+"""
 import os
 import sqlite3
 import threading
@@ -343,30 +352,37 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, read_at);
 CREATE INDEX IF NOT EXISTS idx_followup_owner ON followups(owner_id, status);
 """
 
-_local = threading.local()
-_initialised: set[str] = set()
-_init_lock = threading.Lock()
+_local = threading.local()        # this thread's connection and the path it was opened for
+_initialised: set[str] = set()    # database files whose schema has been set up in this process
+_init_lock = threading.Lock()     # so two threads don't set up the same file at once
 
 
 def db_path() -> str:
+    """Path of the SQLite file (DB_PATH, default data/portal.db)."""
     return os.environ.get("DB_PATH") or os.path.abspath("data/portal.db")
 
 
 def _dict_factory(cursor, row):
+    """Row factory that returns each row as a plain {column: value} dict."""
     return {col[0]: row[i] for i, col in enumerate(cursor.description)}
 
 
 def conn() -> sqlite3.Connection:
+    """This thread's connection, opened (and the schema set up) on first use.
+
+    It reopens if DB_PATH changed since, which the tests rely on to give each test its own database.
+    """
     path = db_path()
     c = getattr(_local, "conn", None)
     if c is None or _local.path != path:
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         c = sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=10)
         c.row_factory = _dict_factory
-        c.execute("PRAGMA foreign_keys = ON")
+        c.execute("PRAGMA foreign_keys = ON")  # SQLite ignores REFERENCES unless this is on, per connection
         c.execute("PRAGMA busy_timeout = 10000")
         with _init_lock:
             if path not in _initialised:
+                # WAL lets readers carry on while a write is happening; the setting is stored in the file.
                 c.execute("PRAGMA journal_mode = WAL")
                 _migrate(c)
                 c.executescript(SCHEMA)
@@ -383,6 +399,7 @@ COLUMNS = [
 
 
 def _migrate(c):
+    """Add any COLUMNS missing from tables that already exist. New databases skip this and get them from SCHEMA."""
     for table, column, ddl in COLUMNS:
         cols = c.execute(f"PRAGMA table_info({table})").fetchall()
         if cols and column not in {col["name"] for col in cols}:
@@ -390,6 +407,7 @@ def _migrate(c):
 
 
 def close():
+    """Close this thread's connection, if any. The next query opens a fresh one."""
     c = getattr(_local, "conn", None)
     if c is not None:
         c.close()
@@ -403,25 +421,33 @@ def forget(path: str):
 
 
 def log_activity(student_id, actor_id, kind: str, text: str):
+    """Add an entry to a student's activity timeline (/students/<id>/timeline). `actor_id` is None for the system."""
     from .timeutil import now_iso
     run("INSERT INTO activity (student_id, actor_id, kind, text, created_at) VALUES (?, ?, ?, ?, ?)",
         student_id, actor_id, kind, text, now_iso())
 
 
 def get(sql: str, *params):
+    """Run a query and return the first row as a dict, or None. Use ? placeholders for params."""
     return conn().execute(sql, params).fetchone()
 
 
 def all_(sql: str, *params) -> list[dict]:
+    """Run a query and return every row as a list of dicts."""
     return conn().execute(sql, params).fetchall()
 
 
 def run(sql: str, *params) -> sqlite3.Cursor:
+    """Run a write (or any statement) and return the cursor, for lastrowid and rowcount."""
     return conn().execute(sql, params)
 
 
 @contextmanager
 def tx():
+    """Context manager for a transaction: commits at the end, rolls back if anything raises.
+
+    Usage: `with tx(): run(...); run(...)`.
+    """
     c = conn()
     if c.in_transaction:  # already inside a transaction: join it
         yield
@@ -437,6 +463,7 @@ def tx():
 
 def ensure_submission_rows(cohort_id: int):
     """Every active student in the cohort gets a submission row for every assignment."""
+    # The (assignment, student) pair is unique, so OR IGNORE only fills the gaps: new students or new assignments.
     run(
         """INSERT OR IGNORE INTO submissions (assignment_id, student_id, status, updated_at)
            SELECT a.id, u.id, 'not_checked', ? FROM assignments a
@@ -447,6 +474,7 @@ def ensure_submission_rows(cohort_id: int):
 
 
 def leads_for(cohort_id) -> list[dict]:
+    """Active leads for a cohort: those tied to it plus those with no cohort (who oversee every cohort)."""
     return all_(
         "SELECT * FROM users WHERE role = 'lead' AND active = 1 AND (cohort_id = ? OR cohort_id IS NULL) ORDER BY id",
         cohort_id,

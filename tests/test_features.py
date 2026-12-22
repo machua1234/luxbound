@@ -1,4 +1,13 @@
-"""Lead management, account settings, CSV reports, weekly summaries and accessibility basics."""
+"""Lead management, account settings, CSV reports, weekly summaries and accessibility basics.
+
+Covers: the lead adding and editing assignments and students, deactivating and reactivating accounts, sending
+sign-in links; the Your account page and password changes; the progress and tickets CSV downloads (scoping and
+CSV-injection escaping); the Monday weekly summary (timing, once per week, content, the off switch); and the
+accessibility markup on a few pages.
+
+The `app` and `users` fixtures are imported from test_e2e. They are module-scoped, so this file gets its own fresh
+temp database with the demo seed and its own signed-in clients. Tests share that database and run in file order.
+"""
 import csv
 import io
 from datetime import datetime, timezone
@@ -11,12 +20,16 @@ from test_e2e import Client, app, local_in, q, text, user_id, users  # noqa: F40
 
 
 def rows(r):
+    """Parse a CSV download into a list of rows, dropping the byte order mark the reports add for Excel."""
     body = r.get_data(as_text=True).lstrip("﻿")
     return list(csv.reader(io.StringIO(body)))
 
 
 # ── Manage in the portal ────────────────────────────────────────────────────────────────
 def test_lead_adds_and_edits_an_assignment(app, users):
+    """The lead adds an assignment: the code is normalised (W13-WIN), deliverables become one line, and every active
+    student in the cohort gets a submission row. A duplicate code is refused, editing works, and tutors can't add one.
+    """
     lead = users["lead"]
     cohort = q("SELECT id FROM cohorts WHERE name = 'Cohort 9'")["id"]
     data = {"cohort_id": cohort, "code": "w13 win", "title": "Week 13 Window functions", "week": "13",
@@ -41,6 +54,9 @@ def test_lead_adds_and_edits_an_assignment(app, users):
 
 
 def test_lead_adds_a_student_who_gets_an_invite(app, users):
+    """A bad email is refused. A new student gets their tutor, their submission rows and an invite email, and isn't sent
+    any notices about deadlines that passed before they joined.
+    """
     lead = users["lead"]
     cohort = q("SELECT id FROM cohorts WHERE name = 'Cohort 9'")["id"]
     bad = lead.post("/students/new", {"email": "nope", "first_name": "", "cohort_id": cohort}, "/students/new")
@@ -58,6 +74,9 @@ def test_lead_adds_a_student_who_gets_an_invite(app, users):
 
 
 def test_deactivate_signs_out_and_blocks_sign_in_then_reactivate(app, users):
+    """Deactivating a student signs them out everywhere, closes their follow-ups, blocks sign-in and hides them from the
+    Students list unless "show all" is on. Reactivating lets them sign in again. The lead can't deactivate themselves.
+    """
     lead = users["lead"]
     kevin = Client(app)
     kevin.login("kevin@students.test")
@@ -73,16 +92,21 @@ def test_deactivate_signs_out_and_blocks_sign_in_then_reactivate(app, users):
     assert f'href="/students/{kid}"' in text(lead.get("/students?show=all"))
 
     lead.post(f"/users/{kid}/active", {"active": "1"}, f"/students/{kid}")
+    # Kevin's shared client was signed out by the deactivation, so replace it for later tests.
     users["kevin"] = Client(app)
     users["kevin"].login("kevin@students.test")
     assert users["kevin"].get("/progress").status_code == 200
 
     me = user_id("lead@luxdevhq.test")
+    # The lead tries to deactivate their own account, which must be refused.
     lead.post(f"/users/{me}/active", {"active": "0"}, "/admin")
     assert q("SELECT active FROM users WHERE id = ?", me)["active"] == 1
 
 
 def test_send_link_scoping(app, users):
+    """A tutor can send a sign-in link to their own student (a reset email, since they have a password) but not to
+    another tutor's student, and students can't send links at all. Exactly one email is sent.
+    """
     achieng, grace = user_id("achieng@students.test"), user_id("grace@students.test")
     before = q("SELECT COUNT(*) AS n FROM outbox")["n"]
     assert users["david"].post(f"/users/{achieng}/send-link", {}, f"/students/{achieng}").status_code == 302
@@ -94,6 +118,10 @@ def test_send_link_scoping(app, users):
 
 # ── Account settings ────────────────────────────────────────────────────────────────────
 def test_account_page_and_password_change(app, users):
+    """The account page shows the user's details, tutor and other signed-in devices. Wrong current password, a short
+    password and a mismatched confirmation are each rejected; a valid change keeps this device signed in and signs out
+    the others, and the new password works.
+    """
     faith = Client(app)
     faith.login("faith@students.test")
     other = Client(app)
@@ -118,12 +146,16 @@ def test_account_page_and_password_change(app, users):
 
 
 def test_password_change_requires_csrf(app, users):
+    """Changing the password without the CSRF token is refused with 403."""
     r = users["grace"].c.post("/account/password", data={"current": "luxdev123", "new": "x" * 10, "confirm": "x" * 10})
     assert r.status_code == 403
 
 
 # ── Reports ─────────────────────────────────────────────────────────────────────────────
 def test_progress_csv_is_scoped_and_sanitised(app, users):
+    """A tutor's progress CSV only has their own students, and a note that looks like a spreadsheet formula is escaped
+    with a leading apostrophe. The lead's download has everyone; students get 403.
+    """
     run("UPDATE submissions SET student_note = '=HYPERLINK(\"http://evil\")' WHERE student_id = ?", user_id("achieng@students.test"))
     r = users["david"].get("/reports/progress.csv")
     assert r.status_code == 200 and r.mimetype == "text/csv"
@@ -141,6 +173,7 @@ def test_progress_csv_is_scoped_and_sanitised(app, users):
 
 
 def test_tickets_csv(app, users):
+    """The lead's tickets CSV has every ticket; a tutor's has fewer (only the ones they can see)."""
     data = rows(users["lead"].get("/reports/tickets.csv"))
     assert data[0][:3] == ["Ticket", "Student", "Skill"]
     assert len(data) - 1 == q("SELECT COUNT(*) AS n FROM tickets")["n"]
@@ -150,12 +183,17 @@ def test_tickets_csv(app, users):
 
 # ── Weekly summary ──────────────────────────────────────────────────────────────────────
 def test_digest_only_on_monday_morning():
+    """The weekly summary is due from Monday 08:00 EAT, not before and not on Tuesday."""
     assert not due_now(datetime(2026, 12, 14, 4, 59, tzinfo=timezone.utc))   # Mon 07:59 EAT
     assert due_now(datetime(2026, 12, 14, 5, 0, tzinfo=timezone.utc))        # Mon 08:00 EAT
     assert not due_now(datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc))    # Tuesday
 
 
 def test_weekly_digest_sends_once_per_week(app, users):
+    """On Monday every active tutor and lead gets one summary; running again that week (or on Tuesday) sends nothing.
+    David's summary covers his own students only, the lead's starts with completion, it is emailed, and students get none.
+    """
+    # Start clean: other tests (or the seed) may already have sent this week's summaries.
     run("DELETE FROM notifications WHERE kind = 'staff_digest'")
     monday = datetime(2026, 12, 14, 6, 0, tzinfo=timezone.utc)
     staff = q("SELECT COUNT(*) AS n FROM users WHERE role IN ('tutor','lead') AND active = 1")["n"]
@@ -175,6 +213,7 @@ def test_weekly_digest_sends_once_per_week(app, users):
 
 
 def test_send_weekly_summary_now_button(app, users):
+    """Admin → Send weekly summary now sends more summaries; tutors get 403."""
     before = q("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'staff_digest'")["n"]
     r = users["lead"].post("/admin/digest/send", {}, "/admin")
     assert r.status_code == 302
@@ -183,12 +222,16 @@ def test_send_weekly_summary_now_button(app, users):
 
 
 def test_weekly_digest_can_be_switched_off(app, monkeypatch):
+    """With WEEKLY_DIGEST=off nothing is sent, even on a Monday."""
     monkeypatch.setenv("WEEKLY_DIGEST", "off")
     assert send_weekly_digests(datetime(2026, 12, 21, 6, 0, tzinfo=timezone.utc)) == 0
 
 
 # ── Accessibility basics ────────────────────────────────────────────────────────────────
 def test_accessibility_markup(app, users):
+    """Spot-check accessibility markup: the skip link and main landmark, aria-current on the active nav item, labelled
+    progress bars, labelled row checkboxes and the notifications link label.
+    """
     page = text(users["lead"].get("/students"))
     assert 'class="skip" href="#main"' in page and 'id="main"' in page
     assert 'aria-current="page"' in page

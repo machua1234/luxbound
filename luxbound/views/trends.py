@@ -1,4 +1,14 @@
-"""Trends: is the cohort improving week by week? Tutors see their own students, the lead sees everyone."""
+"""Trends: is the cohort improving week by week? Tutors see their own students, the lead sees everyone.
+
+Routes (tutor or lead):
+- GET /trends       week-by-week charts and tables: required work submitted, live class attendance, first tutor
+                    replies within one working day, tickets raised, early-warning flags, office hours, check-in
+                    confidence and ticket ratings
+- GET /trends.csv   the same figures, one row per week
+
+Query parameters: `cohort` (otherwise the cohort switcher), `tutor` (lead only) and `weeks` (4, 8 or 12).
+The numbers come from `luxbound/trends.py` (`compute`) and the SVG charts from `trends.chart`.
+"""
 from flask import Blueprint, g, render_template, request
 
 from .. import trends as tr
@@ -14,7 +24,11 @@ WEEK_CHOICES = (4, 8, 12)
 
 
 def _scope():
+    """Read the filters and pick the students to report on.
+    Returns (students, cohorts, tutors, cohort_id, tutor_id, weeks); unknown week counts fall back to 8.
+    """
     cohort_id = request.args.get("cohort", type=int)
+    # When a cohort is picked explicitly, ignore the switcher so archived cohorts can be looked at too.
     students = my_students(g.user, in_view=not cohort_id)
     cohorts = all_("SELECT * FROM cohorts ORDER BY status = 'archived', id DESC")
     tutors = all_("SELECT * FROM users WHERE role = 'tutor' AND active = 1 ORDER BY first_name") if g.user["role"] == "lead" else []
@@ -30,10 +44,14 @@ def _scope():
 @bp.get("/trends")
 @staff_only
 def index():
+    """The Trends page. Builds one chart per measure, the latest week-on-week change for the three headline figures,
+    and a table per section. `qs` keeps the filters for the CSV link.
+    """
     at = utcnow()
     students, cohorts, tutors, cohort_id, tutor_id, n = _scope()
     d = tr.compute([s["id"] for s in students], n, at)
     labels = [w["label"] for w in d["weeks"]]
+    # col: one value per week from a list of weekly dicts; pick: several values per week for a table.
     col = lambda rows, key: [r[key] for r in rows]  # noqa: E731
     charts = dict(
         work=tr.chart(labels, [("Submitted", "c-brand", col(d["work"], "rate"))], pct=True,
@@ -79,6 +97,7 @@ def index():
 @bp.get("/trends.csv")
 @staff_only
 def download():
+    """The Trends figures as CSV, with the same filters as the page. Missing percentages are left blank."""
     students, _, _, _, _, n = _scope()
     d = tr.compute([s["id"] for s in students], n, utcnow())
     rows = []

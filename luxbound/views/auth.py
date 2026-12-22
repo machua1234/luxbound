@@ -1,3 +1,13 @@
+"""Signing in and out, and setting or resetting a password. These pages work without being signed in.
+
+- /login (GET shows the form, POST checks the password). Repeated failures are rate-limited per email and IP
+  (security.py) and get a 429. Success starts a session cookie and redirects to a safe "next" page.
+- /logout ends this browser's session.
+- /set-password?token=… is the link in invite and reset emails (tokens table, from accounts.py). Setting a password
+  marks the token used, signs out all other sessions and signs the user in.
+- /forgot sends a reset link. It always shows the same message so it can't reveal which emails have accounts.
+All sign-in events are written to the audit log.
+"""
 from urllib.parse import quote
 
 from flask import Blueprint, current_app, flash, g, make_response, redirect, render_template, request
@@ -12,6 +22,7 @@ from . import form, safe_back
 
 bp = Blueprint("auth", __name__)
 
+# Example early-warning rules shown beside the sign-in form: (what happens, what the portal does about it).
 SCENES = [
     ("A required assignment passes its deadline with no submission", "Private reminder with links to the task and the support form"),
     ("Two assignments overdue, or a project overdue", "Assigned tutor checks the record and agrees a catch-up plan"),
@@ -21,12 +32,15 @@ SCENES = [
 
 
 def auth_page(mode, **ctx):
+    """Render auth.html in one of its modes ("login", "forgot", "set_password", "expired").
+    Demo sign-in buttons appear only when SHOW_DEMO_LOGINS is set."""
     return render_template("auth.html", mode=mode, scenes=SCENES,
                            show_demo=current_app.config["SHOW_DEMO_LOGINS"], **ctx)
 
 
 @bp.get("/login")
 def login():
+    """Show the sign-in form, or go home if already signed in. Keeps ?next= and ?email= so they can be refilled."""
     if g.user:
         return redirect("/")
     return auth_page("login", next=request.args.get("next", ""), email=request.args.get("email", ""))
@@ -34,6 +48,9 @@ def login():
 
 @bp.post("/login")
 def login_post():
+    """Check the email and password. Blocked attempts get 429 with Retry-After; a wrong password records a failure and
+    redirects back with the email kept. On success the failure count is cleared, a session cookie is set and the user
+    is redirected to `next` (same site only) or home."""
     email = form("email")[:254]
     wait = login_blocked(email)
     if wait:
@@ -58,6 +75,7 @@ def login_post():
 
 @bp.post("/logout")
 def logout():
+    """Sign out: delete this browser's session, clear the cookie and go to /login."""
     if g.user:
         audit("auth.logout", g.user["email"])
     resp = make_response(redirect("/login"))
@@ -67,6 +85,7 @@ def logout():
 
 @bp.get("/set-password")
 def set_password():
+    """Show the "choose a password" form for a valid invite/reset token, or the "link expired" page."""
     tok = consume_token(request.args.get("token", ""))
     if not tok:
         return auth_page("expired")
@@ -76,6 +95,8 @@ def set_password():
 
 @bp.post("/set-password")
 def set_password_post():
+    """Save the new password for the token's user (at least 8 characters). Marks the token used so the link works
+    only once, signs out every existing session, audits it, then signs this browser in. An invalid token goes to /forgot."""
     tok = consume_token(request.form.get("token", ""))
     pw = request.form.get("password", "")
     if not tok:
@@ -94,11 +115,13 @@ def set_password_post():
 
 @bp.get("/forgot")
 def forgot():
+    """Show the "forgot password" form."""
     return auth_page("forgot")
 
 
 @bp.post("/forgot")
 def forgot_post():
+    """Email a reset link if the address belongs to an active user and the reset rate limit allows it."""
     email = form("email")[:254]
     user = get("SELECT * FROM users WHERE email = ? AND active = 1", email)
     if user and reset_allowed(email):  # same message either way, so it can't be used to find accounts
