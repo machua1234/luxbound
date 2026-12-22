@@ -97,9 +97,9 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.after_request(audit_staff_writes)
 
     # Imported here, not at the top, because the view modules import from this package.
-    from .views import (account, attendance, auth as auth_views, checkins as checkin_views, help as help_views, lead, manage, office_hours, reports, staff,
+    from .views import (account, attendance, auth as auth_views, checkins as checkin_views, help as help_views, lead, manage, office_hours, reports, signups, staff,
                         student, support, timeline, trends, workload)
-    for bp in (auth_views.bp, account.bp, manage.bp, reports.bp, workload.bp, timeline.bp, attendance.bp, help_views.bp, trends.bp, office_hours.bp, checkin_views.bp, lead.bp, staff.bp, support.bp, student.bp):
+    for bp in (auth_views.bp, account.bp, manage.bp, reports.bp, workload.bp, timeline.bp, attendance.bp, help_views.bp, trends.bp, office_hours.bp, checkin_views.bp, signups.bp, lead.bp, staff.bp, support.bp, student.bp):
         app.register_blueprint(bp)
 
     @app.get("/")

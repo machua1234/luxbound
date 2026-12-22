@@ -44,7 +44,8 @@ def send_signin_link(user_id: int) -> str:
 
 def set_active(user_id: int, active: bool, note: str, actor_id=None):
     """Deactivating signs the person out everywhere and closes the follow-ups about them."""
-    run("UPDATE users SET active = ? WHERE id = ?", 1 if active else 0, user_id)
+    # Switching an account on (or off) also settles a tutor sign-up that was waiting for approval.
+    run("UPDATE users SET active = ?, signup_pending = 0 WHERE id = ?", 1 if active else 0, user_id)
     # Only students have an activity timeline, so staff changes are not logged there.
     if get("SELECT 1 FROM users WHERE id = ? AND role = 'student'", user_id):
         log_activity(user_id, actor_id, "reactivated" if active else "deactivated",

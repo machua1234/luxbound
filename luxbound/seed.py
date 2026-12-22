@@ -36,7 +36,10 @@ def seed() -> dict:
     ago = lambda d: iso(now - d)  # noqa: E731
     ahead = lambda d: iso(now + d)  # noqa: E731
 
-    cohort_id = run("INSERT INTO cohorts (name, created_at) VALUES (?, ?)", "Cohort 9", now_iso()).lastrowid
+    # Demo join codes (shown on the sign-up page in demo mode). A real cohort gets a random code on Admin → Sign-ups.
+    cohort_id = run("INSERT INTO cohorts (name, created_at, join_code) VALUES (?, ?, ?)",
+                    "Cohort 9", now_iso(), "COHORT-9JOIN").lastrowid
+    run("INSERT INTO settings (key, value) VALUES ('tutor_join_code', 'TUTOR-JOIN')")
 
     def user(email, first, last, role, tutor_id=None):
         """Insert a Cohort 9 user who joined 60 days ago (before every deadline). Returns the new id."""

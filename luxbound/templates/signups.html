@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% set title = 'Sign-ups' %}
+{% block body %}
+<p><a href="/admin">← Admin</a></p>
+<h1>Sign-ups</h1>
+<p class="sub">Students and tutors create their own accounts at <a href="/signup">{{ base }}/signup</a> with a join code from you. A student code puts the student in that cohort with a tutor and signs them in straight away. The tutor code makes an account that waits here for your approval. Make a new code if one gets shared too widely: the old one stops working at once.</p>
+
+{% if pending %}<div class="card"><h2>Tutors waiting for approval ({{ pending|length }})</h2>
+<table>
+  <tr><th>Name</th><th>Email</th><th>Signed up</th><th></th></tr>
+  {% for u in pending %}<tr>
+    <td><b>{{ u.first_name }} {{ u.last_name }}</b></td><td>{{ u.email }}</td><td>{{ u.created_at|fmt }}</td>
+    <td class="actions">
+      <form method="post" action="/admin/signups/{{ u.id }}/approve" class="inline">{{ csrf_field() }}<button class="btn sm">Approve</button></form>
+      <form method="post" action="/admin/signups/{{ u.id }}/decline" class="inline">{{ csrf_field() }}<button class="btn sm ghost">Decline</button></form></td>
+  </tr>{% endfor %}
+</table></div>{% endif %}
+
+<div class="card"><h2>Student codes</h2>
+<table>
+  <tr><th>Cohort</th><th>Students</th><th>Join code</th><th>Link to share</th><th></th></tr>
+  {% for c in cohorts %}<tr>
+    <td><b>{{ c.name }}</b> {% if c.status == 'archived' %}{{ pill('neutral', 'Archived') }}{% endif %}</td>
+    <td>{{ c.students }}</td>
+    <td>{% if c.join_code and c.status == 'active' %}<code>{{ c.join_code }}</code>{% else %}<span class="muted">Off</span>{% endif %}</td>
+    <td>{% if c.join_code and c.status == 'active' %}<code style="word-break:break-all">{{ base }}/signup?code={{ c.join_code }}</code>{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td class="actions">{% if c.status == 'active' %}
+      <form method="post" action="/admin/signups/cohort/{{ c.id }}/code" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="new">
+        <button class="btn sm ghost">{{ 'New code' if c.join_code else 'Turn on' }}</button></form>
+      {% if c.join_code %}<form method="post" action="/admin/signups/cohort/{{ c.id }}/code" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="off">
+        <button class="btn sm ghost">Turn off</button></form>{% endif %}
+    {% else %}<span class="muted">Can’t take sign-ups</span>{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="5">{{ empty('No cohorts yet. Create one under Cohorts.') }}</td></tr>{% endfor %}
+</table></div>
+
+<div class="card"><h2>Tutor code</h2>
+  <p class="muted">Give this only to tutors. Anyone who uses it waits for your approval before they can sign in or see students.</p>
+  <div class="row">
+    {% if tutor_code %}<code>{{ tutor_code }}</code>{% else %}<span class="muted">Tutor sign-up is off.</span>{% endif %}
+    <form method="post" action="/admin/signups/tutor-code" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="new">
+      <button class="btn sm ghost">{{ 'New code' if tutor_code else 'Turn on' }}</button></form>
+    {% if tutor_code %}<form method="post" action="/admin/signups/tutor-code" class="inline">{{ csrf_field() }}<input type="hidden" name="action" value="off">
+      <button class="btn sm ghost">Turn off</button></form>{% endif %}
+  </div>
+</div>
+
+<div class="card"><h2>Recent student sign-ups</h2>
+{% if recent %}<table>
+  <tr><th>Student</th><th>Cohort</th><th>Tutor</th><th>Signed up</th></tr>
+  {% for r in recent %}<tr><td><a href="/students/{{ r.id }}">{{ r.first_name }} {{ r.last_name }}</a> <span class="muted">{{ r.email }}</span></td>
+    <td>{{ r.cohort or '—' }}</td><td>{{ r.tutor or 'No tutor yet' }}</td><td>{{ r.created_at|fmt }}</td></tr>{% endfor %}
+</table>{% else %}{{ empty('Nobody has signed up with a code yet.') }}{% endif %}
+</div>
+{% endblock %}

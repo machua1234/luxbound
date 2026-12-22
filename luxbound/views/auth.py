@@ -6,16 +6,19 @@
 - /set-password?token=… is the link in invite and reset emails (tokens table, from accounts.py). Setting a password
   marks the token used, signs out all other sessions and signs the user in.
 - /forgot sends a reset link. It always shows the same message so it can't reveal which emails have accounts.
+- /signup creates an account with a join code from the lead (signup.py): students are signed in straight away,
+  tutors wait for the lead's approval.
 All sign-in events are written to the audit log.
 """
 from urllib.parse import quote
 
 from flask import Blueprint, current_app, flash, g, make_response, redirect, render_template, request
 
+from .. import signup as su
 from ..accounts import send_reset
 from ..auth import consume_token, end_session, hash_password, start_session, verify_password
 from ..db import get, run
-from ..security import (audit, clear_login_failures, login_blocked, record_login_failure,
+from ..security import (audit, clear_login_failures, client_ip, login_blocked, record_login_failure,
                         reset_allowed)
 from ..timeutil import now_iso
 from . import form, safe_back
@@ -32,7 +35,7 @@ SCENES = [
 
 
 def auth_page(mode, **ctx):
-    """Render auth.html in one of its modes ("login", "forgot", "set_password", "expired").
+    """Render auth.html in one of its modes ("login", "signup", "forgot", "set_password", "expired").
     Demo sign-in buttons appear only when SHOW_DEMO_LOGINS is set."""
     return render_template("auth.html", mode=mode, scenes=SCENES,
                            show_demo=current_app.config["SHOW_DEMO_LOGINS"], **ctx)
@@ -62,6 +65,11 @@ def login_post():
         return resp
     user = get("SELECT * FROM users WHERE email = ? AND active = 1", email)
     if not user or not verify_password(request.form.get("password", ""), user["password_hash"]):
+        pending = get("SELECT * FROM users WHERE email = ? AND signup_pending = 1", email)
+        if pending and verify_password(request.form.get("password", ""), pending["password_hash"]):
+            # Right password, but the lead hasn't approved this tutor sign-up yet.
+            flash("Your tutor account is waiting for the cohort lead to approve it. You’ll get an email when it’s ready.", "error")
+            return redirect("/login?email=" + quote(email))
         record_login_failure(email)
         audit("auth.login_failed", email, actor_id=user["id"] if user else None)
         flash("That email and password don’t match. If you haven’t set a password yet, use the link in your invite email.", "error")
@@ -129,3 +137,53 @@ def forgot_post():
         audit("auth.reset_requested", email, actor_id=user["id"])
     flash("If that email is registered, a reset link is on its way.", "ok")
     return redirect("/login")
+
+
+# ── Sign-up ─────────────────────────────────────────────────────────────────────────────
+@bp.get("/signup")
+def signup():
+    """Show the "create an account" form (or go home if already signed in). ?code= prefills the join code,
+    so the lead can share a ready-made link."""
+    if g.user:
+        return redirect("/")
+    return auth_page("signup", values={"code": request.args.get("code", "")})
+
+
+@bp.post("/signup")
+def signup_post():
+    """Create an account from a join code. Checks, in order: the per-IP rate limit, the fields, the code, and whether
+    the email already has an account. A cohort code makes a student and signs them in; the tutor code makes a tutor
+    who waits for the lead's approval. Errors re-show the form with what was typed (never the password)."""
+    v = {k: form(k) for k in ("first_name", "last_name", "email", "code")}
+    v["email"] = v["email"][:254].lower()
+    pw = request.form.get("password", "")
+
+    def again(msg, code=400):
+        flash(msg, "error")
+        return auth_page("signup", values=v), code
+
+    if not su.signup_allowed(client_ip()):
+        return again("Too many sign-up attempts from this network. Wait an hour and try again, or ask the cohort lead.", 429)
+    if not v["first_name"] or "@" not in v["email"] or "." not in v["email"].split("@")[-1]:
+        return again("Enter your first name and a valid email address.")
+    if len(v["first_name"]) > 60 or len(v["last_name"]) > 60:
+        return again("Names can be at most 60 characters.")
+    if len(pw) < 8:
+        return again("Choose a password of at least 8 characters.")
+    role, cohort = su.match_code(v["code"])
+    if not role:
+        audit("auth.signup_bad_code", v["email"])
+        return again("That join code doesn’t work. Check it with your cohort lead; it may have been changed.")
+    if get("SELECT 1 FROM users WHERE email = ?", v["email"]):
+        return again("There’s already an account for that email. Sign in, or use Forgot password to set a new password.")
+    if role == "student":
+        uid = su.create_student(cohort, v["first_name"], v["last_name"], v["email"], hash_password(pw))
+        audit("auth.signup", v["email"], {"role": "student", "cohort": cohort["name"]}, actor_id=uid)
+        flash(f"Welcome, {v['first_name']}! You’re in {cohort['name']}. Your work and deadlines are below.", "ok")
+        resp = make_response(redirect("/"))
+        start_session(resp, uid)
+        return resp
+    uid = su.create_pending_tutor(v["first_name"], v["last_name"], v["email"], hash_password(pw))
+    audit("auth.signup", v["email"], {"role": "tutor", "pending": True}, actor_id=uid)
+    flash("Thanks! Your tutor account is waiting for the cohort lead to approve it. You’ll get an email, then you can sign in.", "ok")
+    return redirect("/login?email=" + quote(v["email"]))

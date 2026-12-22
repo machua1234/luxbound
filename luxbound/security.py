@@ -163,6 +163,12 @@ def readiness(check_demo_passwords=True) -> list[tuple[str, str, str]]:
                 if verify_password("luxdev123", u["password_hash"])]
         add(not weak, "Nobody uses the demo password",
             f"{len(weak)} active account(s) still use the demo password, e.g. {', '.join(weak[:3])}.", "fail")
+    from .signup import normalise, tutor_code
+    demo_codes = {"COHORT9JOIN", "TUTORJOIN"}
+    leaked = [c["name"] for c in all_("SELECT name, join_code FROM cohorts WHERE join_code IS NOT NULL")
+              if normalise(c["join_code"]) in demo_codes] + (["tutors"] if normalise(tutor_code() or "") in demo_codes else [])
+    add(not leaked, "No demo join codes are switched on",
+        f"The demo sign-up code is still on for {', '.join(leaked)}. Make new codes on Admin → Sign-ups.", "fail")
     add(env.get("SEED_DEMO_IF_EMPTY", "").lower() != "true", "Demo data won’t be loaded automatically",
         "Remove SEED_DEMO_IF_EMPTY, or an empty database will be filled with demo accounts.", "fail")
     last = latest_backup()

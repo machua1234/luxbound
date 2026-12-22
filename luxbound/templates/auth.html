@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% set bare = true %}
-{% block title %}{{ {'login': 'Sign in', 'forgot': 'Reset password', 'set_password': 'Set your password', 'expired': 'Link expired'}[mode] }}{% endblock %}
+{% block title %}{{ {'login': 'Sign in', 'signup': 'Create an account', 'forgot': 'Reset password', 'set_password': 'Set your password', 'expired': 'Link expired'}[mode] }}{% endblock %}
 {% block body %}
 <div class="auth">
   <section class="motion" aria-label="How the portal works">
@@ -22,8 +22,23 @@
       <label>Email<input type="email" name="email" required autofocus value="{{ email }}"></label>
       <label>Password<input type="password" name="password" required></label>
       <div class="form-actions"><button class="btn">Sign in</button><a class="btn ghost" href="/forgot">Forgot password</a></div>
+      <p class="muted" style="margin:0">New here? <a href="/signup">Create an account</a> with the join code from your cohort lead.</p>
       {% if show_demo %}<div class="demo">Demo accounts (password <code>luxdev123</code>):<br>
         <code>lead@luxdevhq.test</code> · <code>david@luxdevhq.test</code> (tutor) · <code>achieng@students.test</code> (student)</div>{% endif %}
+    </form>
+  {% elif mode == 'signup' %}
+    <form method="post" action="/signup" class="stack">
+      {{ csrf_field() }}
+      <h1>Create an account</h1><p class="sub">You need a join code from your cohort lead. Students get one for their cohort, and tutors get a separate staff code.</p>
+      <div class="grid g2">
+        <label>First name<input type="text" name="first_name" required maxlength="60" autocomplete="given-name" value="{{ values.first_name }}"{% if not values.first_name %} autofocus{% endif %}></label>
+        <label>Last name<input type="text" name="last_name" maxlength="60" autocomplete="family-name" value="{{ values.last_name }}"></label>
+      </div>
+      <label>Email <small>(use the one you use for Squad)</small><input type="email" name="email" required maxlength="254" autocomplete="email" value="{{ values.email }}"></label>
+      <label>Password <small>(at least 8 characters)</small><input type="password" name="password" minlength="8" required autocomplete="new-password"></label>
+      <label>Join code<input type="text" name="code" required maxlength="20" autocomplete="off" placeholder="ABCD-2345" value="{{ values.code }}" style="text-transform:uppercase"></label>
+      <div class="form-actions"><button class="btn">Create account</button><a class="btn ghost" href="/login">I already have an account</a></div>
+      {% if show_demo %}<div class="demo">Demo join codes: <code>COHORT-9JOIN</code> (student, Cohort 9) · <code>TUTOR-JOIN</code> (tutor, needs the lead’s approval)</div>{% endif %}
     </form>
   {% elif mode == 'forgot' %}
     <form method="post" action="/forgot" class="stack">

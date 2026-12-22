@@ -145,6 +145,7 @@ def admin():
         cohorts=active_cohorts(),
         imports=all_("SELECT i.*, u.first_name FROM imports i LEFT JOIN users u ON u.id = i.actor_id ORDER BY i.id DESC LIMIT 10"),
         staff=all_("SELECT * FROM users WHERE role IN ('tutor','lead') ORDER BY role, first_name"),
+        pending_signups=get("SELECT COUNT(*) AS n FROM users WHERE signup_pending = 1")["n"],
     )
 
 

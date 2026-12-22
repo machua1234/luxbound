@@ -176,6 +176,17 @@ tests/            pytest: rules engine, end-to-end, management / account / repor
                   office hours / trends, cohorts / check-ins
 ```
 
+## Sign-up with join codes
+
+Students and tutors can create their own accounts at `/signup`, but only with a join code from the cohort lead (**Admin → Sign-ups**):
+
+- **Student code** (one per cohort): the student joins that cohort, is given the tutor with the fewest students there, and is signed in straight away. Their tutor gets an alert. Share the code, or the ready-made link `…/signup?code=…`.
+- **Tutor code** (one for the portal): the account waits for the lead to **Approve** or **Decline** it, and can't sign in until then. Leads get an alert for each one.
+- **New code** stops the old one working at once. **Turn off** stops sign-ups. Archived cohorts never take sign-ups.
+- An email that already has an account can't sign up again (use Forgot password). Sign-up attempts are limited to 10 an hour per IP.
+
+The demo seed turns on `COHORT-9JOIN` (Cohort 9 students) and `TUTOR-JOIN`. Production readiness fails until you replace them.
+
 ## Several cohorts
 
 Each cohort has its own students, assignments and live classes. Staff choose what they see with the cohort switcher in the header. By default it's **All active cohorts**, and the choice is remembered in that browser. Pages that show a single cohort (Overview, Attendance) use the switcher's cohort, or the newest active one.

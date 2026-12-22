@@ -21,8 +21,10 @@ CREATE TABLE IF NOT EXISTS cohorts (
   name TEXT UNIQUE NOT NULL,
   created_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),  -- archived = finished, read-only
-  archived_at TEXT
+  archived_at TEXT,
+  join_code TEXT  -- students sign up with this code (signup.py); NULL = sign-up turned off for this cohort
 );
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cohorts_join_code ON cohorts(join_code) WHERE join_code IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY,
@@ -34,7 +36,14 @@ CREATE TABLE IF NOT EXISTS users (
   tutor_id INTEGER REFERENCES users(id),
   password_hash TEXT,
   active INTEGER NOT NULL DEFAULT 1,
+  signup_pending INTEGER NOT NULL DEFAULT 0,  -- 1 = signed up as a tutor, waiting for the lead to approve
   created_at TEXT NOT NULL
+);
+
+-- Small portal-wide settings, e.g. the tutor sign-up code.
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -395,6 +404,8 @@ def conn() -> sqlite3.Connection:
 COLUMNS = [
     ("cohorts", "status", "TEXT NOT NULL DEFAULT 'active'"),
     ("cohorts", "archived_at", "TEXT"),
+    ("cohorts", "join_code", "TEXT"),
+    ("users", "signup_pending", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 
