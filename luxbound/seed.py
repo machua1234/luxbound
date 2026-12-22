@@ -147,4 +147,74 @@ def seed() -> dict:
     run("INSERT INTO article_feedback (article_id, user_id, helpful, created_at) VALUES (1, ?, 1, ?), (1, ?, 1, ?)",
         S["samuel"], ago(6 * DAY), S["grace"], ago(5 * DAY))
 
+    # Earlier tickets, all resolved, so Trends has a few weeks of reply times to show.
+    for student, skill, days, reply_h, tutor, trying in [
+        ("kevin", "Joins", 45, 3, david, "LEFT JOIN returns duplicate rows for customers with several orders."),
+        ("grace", "Environment setup", 40, 30, wanjiru, "pgAdmin won’t connect to the local server."),
+        ("faith", "Git & GitHub", 33, 5, david, "git push is rejected with ‘non-fast-forward’."),
+        ("samuel", "Joins", 31, 52, wanjiru, "Self join to find each employee’s manager."),
+        ("daniel", "Excel", 26, 4, david, "XLOOKUP returns #N/A for values that are there."),
+        ("mercy", "Window functions", 19, 20, wanjiru, "Running total resets every month by mistake."),
+        ("achieng", "CTEs", 12, 2, david, "Recursive CTE never stops."),
+    ]:
+        created = ago(days * DAY - 9 * HOUR)
+        tid = ticket(S[student], skill, None, created, trying, "", "Searched the error and re-read the notes.", tutor, status="resolved")
+        replied_at = iso(now - days * DAY + 9 * HOUR + reply_h * HOUR)
+        run("INSERT INTO ticket_messages (ticket_id, author_id, body, created_at) VALUES (?, ?, ?, ?)", tid, tutor,
+            "Here’s what’s going on, and how to fix it. Try it and tell me if it works.", replied_at)
+        run("UPDATE tickets SET first_reply_at = ?, resolved_at = ?, escalated_at = ? WHERE id = ?",
+            replied_at, iso(now - days * DAY + 9 * HOUR + (reply_h + 20) * HOUR), replied_at if reply_h > 30 else None, tid)
+
+    # Earlier early-warning flags, now closed.
+    for student, kind, days, owner, action in [
+        ("daniel", "catch_up", 38, david, "2 required assignments overdue. Agree a catch-up plan."),
+        ("samuel", "catch_up", 30, wanjiru, "1 required project overdue. Agree a catch-up plan."),
+        ("samuel", "ticket_sla", 30, wanjiru, "Ticket had no tutor reply for over a working day."),
+        ("ian", "attendance", 23, wanjiru, "Missed 2 live classes in a row. Check in."),
+    ]:
+        run("""INSERT INTO followups (kind, owner_id, student_id, next_action, due_at, status, created_at, done_at, done_note)
+               VALUES (?, ?, ?, ?, ?, 'done', ?, ?, 'Resolved')""",
+            kind, owner, S[student], action, ago((days - 2) * DAY), ago(days * DAY), ago((days - 3) * DAY))
+
+    # Office hours: two weeks of free slots for each tutor, some booked, and a history of past ones.
+    from . import officehours as oh
+    from .timeutil import EAT
+    local = now.astimezone(EAT) + DAY
+    while local.weekday() >= 5:
+        local += DAY
+    day = local.strftime("%Y-%m-%d")
+    for tutor, start, end, where in [(david, "14:00", "16:00", "https://meet.google.com/lux-david-oh"),
+                                     (wanjiru, "17:00", "18:30", "https://meet.google.com/lux-wanjiru-oh")]:
+        oh.create_slots(tutor, day, start, end, 30, where, 2, at=now)
+        # A second weekly session two days later.
+        later = (local + 2 * DAY)
+        while later.weekday() >= 5:
+            later += DAY
+        oh.create_slots(tutor, later.strftime("%Y-%m-%d"), start, end, 30, where, 2, at=now)
+
+    def first_free(tutor):
+        return db.get("""SELECT sl.id FROM office_slots sl WHERE sl.tutor_id = ? AND sl.status = 'open'
+                         AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.slot_id = sl.id AND b.status != 'cancelled')
+                         ORDER BY sl.starts_at LIMIT 1""", tutor)["id"]
+
+    users_by_id = {r["id"]: r for r in db.all_("SELECT * FROM users")}
+    oh.book(users_by_id[S["daniel"]], first_free(david), "Going through Project 1 feedback before I resubmit.", at=now)
+    oh.book(users_by_id[S["mercy"]], first_free(wanjiru), "Catching up on the Week 10 and 11 classes I missed.", at=now)
+
+    def past_booking(tutor, student, days_ago, status, topic, note=None):
+        start = (now - days_ago * DAY).astimezone(EAT).replace(hour=14, minute=0, second=0, microsecond=0)
+        sl = run("INSERT INTO office_slots (tutor_id, starts_at, ends_at, location, created_at) VALUES (?, ?, ?, ?, ?)",
+                 tutor, iso(start), iso(start + timedelta(minutes=30)), "https://meet.google.com/lux-oh",
+                 iso(start - 7 * DAY)).lastrowid
+        run("""INSERT INTO bookings (slot_id, student_id, topic, status, created_at, marked_at, marked_by, outcome_note)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""", sl, S[student], topic, status, iso(start - 2 * DAY),
+            None if status == "booked" else iso(start + HOUR), None if status == "booked" else tutor, note)
+
+    past_booking(wanjiru, "grace", 26, "attended", "Setting up pgAdmin", "Fixed the connection settings together.")
+    past_booking(david, "kevin", 19, "attended", "Week 8 joins questions", "Walked through LEFT vs INNER join.")
+    past_booking(wanjiru, "samuel", 12, "no_show", "Self joins")
+    past_booking(david, "achieng", 6, "attended", "\\copy fails on the date column", "Showed SET datestyle = 'DMY'.")
+    past_booking(david, "kevin", 5, "no_show", "Catching up Weeks 9 and 10")
+    past_booking(david, "faith", 1, "booked", "Week 10 revision: question 4")  # not marked yet → follow-up for David
+
     return run_rules()

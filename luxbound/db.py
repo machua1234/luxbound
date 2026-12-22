@@ -276,6 +276,38 @@ CREATE TABLE IF NOT EXISTS audit_log (
   created_at TEXT NOT NULL
 );
 
+-- Office hours: tutors publish 1:1 slots, students book one (optionally about a ticket or catch-up plan)
+CREATE TABLE IF NOT EXISTS office_slots (
+  id INTEGER PRIMARY KEY,
+  tutor_id INTEGER NOT NULL REFERENCES users(id),
+  starts_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  location TEXT NOT NULL DEFAULT '',   -- meeting link or room, shown only to the booked student and staff
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','cancelled')),
+  cancel_reason TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bookings (
+  id INTEGER PRIMARY KEY,
+  slot_id INTEGER NOT NULL REFERENCES office_slots(id),
+  student_id INTEGER NOT NULL REFERENCES users(id),
+  topic TEXT NOT NULL,
+  ticket_id INTEGER REFERENCES tickets(id),
+  plan_id INTEGER REFERENCES catchup_plans(id),
+  status TEXT NOT NULL DEFAULT 'booked' CHECK (status IN ('booked','cancelled','attended','no_show')),
+  created_at TEXT NOT NULL,
+  cancelled_at TEXT,
+  cancelled_by INTEGER REFERENCES users(id),
+  cancel_reason TEXT,
+  marked_at TEXT,
+  marked_by INTEGER REFERENCES users(id),
+  outcome_note TEXT
+);
+-- One live booking per slot; cancelled bookings free the slot again.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_booking_slot ON bookings(slot_id) WHERE status != 'cancelled';
+CREATE INDEX IF NOT EXISTS idx_booking_student ON bookings(student_id);
+CREATE INDEX IF NOT EXISTS idx_slots_tutor ON office_slots(tutor_id, starts_at);
+
 CREATE INDEX IF NOT EXISTS idx_sub_student ON submissions(student_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_student ON attendance(student_id);
 CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(key, at);

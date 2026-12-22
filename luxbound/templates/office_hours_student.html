@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% set title = 'Office hours' %}
+{% macro booking_row(b, upcoming) %}
+<tr>
+  <td><b>{{ b.starts_at|fmt }}</b><br><small>until {{ b.ends_at|fmt_clock }} · with {{ b.tutor_first }}</small></td>
+  <td>{{ b.topic }}{% if b.ticket_id %}<br><small><a href="/support/{{ b.ticket_id }}">Ticket #{{ b.ticket_id }}</a></small>{% endif %}{% if b.plan_id %}<br><small><a href="/plans/{{ b.plan_id }}">Catch-up plan</a></small>{% endif %}
+    {% if upcoming and b.location %}<br><small>Where: {% if b.location.startswith('http') %}<a href="{{ b.location }}" target="_blank" rel="noopener">{{ b.location }}</a>{% else %}{{ b.location }}{% endif %}</small>{% endif %}</td>
+  <td class="actions">{% if upcoming %}
+    <a class="btn sm ghost" href="/office-hours/bookings/{{ b.id }}.ics">Add to calendar</a>
+    <form method="post" action="/office-hours/bookings/{{ b.id }}/cancel" class="inline">{{ csrf_field() }}<button class="btn sm ghost" onclick="return confirm('Cancel this booking? The slot will open up for someone else.')">Cancel</button></form>
+  {% else %}{{ pill({'attended': 'good', 'no_show': 'bad', 'cancelled': 'neutral'}.get(b.status, 'info'), {'attended': 'Attended', 'no_show': 'Missed', 'cancelled': 'Cancelled', 'booked': 'Waiting for tutor'}.get(b.status, b.status)) }}{% endif %}</td>
+</tr>
+{% endmacro %}
+{% block body %}
+<h1>Office hours</h1>
+<p class="sub">Book a 1:1 slot with {% if tutors|length == 1 %}your tutor, <b>{{ tutors[0].first_name }} {{ tutors[0].last_name }}</b>{% else %}a tutor{% endif %}, to go through a blocker, a revision or your catch-up plan. Times are in EAT.</p>
+
+<div class="card"><h2>Your bookings</h2>
+  {% if mine.upcoming %}<table>{% for b in mine.upcoming %}{{ booking_row(b, true) }}{% endfor %}</table>
+  {% else %}{{ empty('No upcoming bookings.') }}{% endif %}
+</div>
+
+<div class="card"><h2>Book a slot</h2>
+{% if full %}
+  <p>You have {{ max_upcoming }} upcoming bookings, the most you can hold at once. You can book again after one of them, or cancel one above.</p>
+{% elif not days %}
+  {{ empty('No free slots in the next ' ~ ahead ~ ' days. Check back later, or raise a ticket so your tutor can help in writing.') }}
+  <p><a class="btn sm ghost" href="/support/new">Report a blocker</a></p>
+{% else %}
+<form method="post" action="/office-hours/book" class="stack">{{ csrf_field() }}
+  <fieldset class="slots"><legend><b>Choose a time</b></legend>
+    {% for day, items in days %}<div class="slot-day"><h3>{{ day }}</h3><div class="row">
+      {% for s in items %}<label class="slot"><input type="radio" name="slot_id" value="{{ s.id }}" required>
+        <span>{{ s.starts_at|fmt_clock|replace(' EAT', '') }}–{{ s.ends_at|fmt_clock }}{% if tutors|length > 1 %} · {{ s.tutor_first }}{% endif %}</span></label>{% endfor %}
+    </div></div>{% endfor %}
+  </fieldset>
+  <label>What would you like to go through? <small>(your tutor sees this beforehand)</small>
+    <textarea name="topic" required maxlength="500" placeholder="e.g. My \copy import still fails on the date column. I’ve tried SET datestyle.">{{ prefill }}</textarea></label>
+  {% if tickets or plans %}<div class="grid g2">
+    {% if tickets %}<label>About a ticket <small>(optional)</small><select name="ticket_id"><option value="">None</option>
+      {% for t in tickets %}<option value="{{ t.id }}"{% if t.id == ticket_id %} selected{% endif %}>#{{ t.id }} {{ t.skill }}</option>{% endfor %}</select></label>{% endif %}
+    {% if plans %}<label>About your catch-up plan <small>(optional)</small><select name="plan_id"><option value="">None</option>
+      {% for p in plans %}<option value="{{ p.id }}"{% if p.id == plan_id %} selected{% endif %}>Plan from {{ p.created_at|fmt_day }}</option>{% endfor %}</select></label>{% endif %}
+  </div>{% endif %}
+  <div class="form-actions"><button class="btn">Book this slot</button></div>
+  <p class="muted" style="margin:0"><small>Bookings close an hour before the start. If you can’t make it, cancel so someone else can have the slot.</small></p>
+</form>
+{% endif %}
+</div>
+
+{% if mine.past %}<div class="card"><h2>Earlier</h2><table>{% for b in mine.past %}{{ booking_row(b, false) }}{% endfor %}</table></div>{% endif %}
+{% endblock %}

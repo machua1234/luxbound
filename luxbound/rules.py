@@ -222,6 +222,9 @@ def run_rules(at: datetime | None = None) -> dict:
                             f"{student_name(s)} missed {len(missed)} live classes in a row: {titles}.",
                             f"/students/{s['id']}", dedupe_key=f"alert:attend:{key}")
 
+    from .officehours import run_office_hours_rules
+    summary.update(run_office_hours_rules(at, create_followup))
+
     from .digest import send_weekly_digests
     summary["digests"] = send_weekly_digests(at)
 

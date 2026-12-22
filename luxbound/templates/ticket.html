@@ -38,7 +38,8 @@
 <form class="card stack" method="post" action="/support/{{ t.id }}/reply">{{ csrf_field() }}
   <label>{{ 'Reply to student' if staff else 'Add a reply' }}<textarea name="body" required></textarea></label>
   <div class="form-actions"><button class="btn">Send reply</button></div></form>
-<form method="post" action="/support/{{ t.id }}/resolve" class="inline">{{ csrf_field() }}<button class="btn ghost">{{ 'My issue is solved — close ticket' if is_owner else 'Mark resolved' }}</button></form>
+<div class="row"><form method="post" action="/support/{{ t.id }}/resolve" class="inline">{{ csrf_field() }}<button class="btn ghost">{{ 'My issue is solved — close ticket' if is_owner else 'Mark resolved' }}</button></form>
+{% if is_owner %}<a class="btn ghost" href="/office-hours?ticket={{ t.id }}">Easier to talk it through? Book office hours</a>{% endif %}</div>
 {% else %}
 <p class="muted">Resolved {{ t.resolved_at|fmt }}. {% if is_owner %}Still stuck? <a href="/support/new">Open a new ticket</a>.{% endif %}</p>
 {% endif %}

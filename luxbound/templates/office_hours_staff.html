@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% set title = 'Office hours' %}
+{% macro who(s) %}<a href="/students/{{ s.student_id }}">{{ s.s_first }} {{ s.s_last }}</a>{% if s.no_shows %} {{ pill('warn', s.no_shows ~ ' missed before') }}{% endif %}{% endmacro %}
+{% macro mark_form(s) %}
+<form method="post" action="/office-hours/bookings/{{ s.booking_id }}/mark" class="row mark-form">{{ csrf_field() }}
+  <label class="sr-only" for="note{{ s.booking_id }}">Note for the record</label>
+  <input type="text" id="note{{ s.booking_id }}" name="note" placeholder="What you covered (optional)" maxlength="1000">
+  <button class="btn sm good" name="status" value="attended">Attended</button>
+  <button class="btn sm ghost" name="status" value="no_show">Didn’t come</button>
+</form>
+{% endmacro %}
+{% block body %}
+<h1>Office hours</h1>
+<p class="sub">{% if g.user.role == 'tutor' %}Publish 1:1 slots your students can book. You’re told when someone books or cancels, and students get a reminder two hours before.{% else %}Every tutor’s office hours. Tutors publish their own slots.{% endif %} Times are in EAT.</p>
+
+{% if g.user.role == 'lead' %}<nav class="tabs" aria-label="Choose tutor"><a href="/office-hours" class="{{ 'on' if not tutor_id }}">All tutors</a>{% for t in tutors %}<a href="?tutor={{ t.id }}" class="{{ 'on' if tutor_id == t.id }}">{{ t.first_name }}</a>{% endfor %}</nav>{% endif %}
+
+<div class="stats">
+  {{ stat('Booked, upcoming', booked|length) }}
+  {{ stat('To mark', to_mark|length, 'warn' if to_mark else '') }}
+  {{ stat('Free slots, next 4 weeks', n_open) }}
+</div>
+
+{% if to_mark %}<div class="card" style="border-color:#fde68a"><h2>Did they come?</h2>
+  <p class="muted">Mark each past booking. Students marked as not coming get a private note asking them to cancel next time.</p>
+  <table>{% for s in to_mark %}<tr><td><b>{{ s.starts_at|fmt }}</b>{% if show_tutor %}<br><small>{{ s.tutor_first }}</small>{% endif %}</td><td>{{ who(s) }}<br><small>{{ s.topic }}</small></td><td>{{ mark_form(s) }}</td></tr>{% endfor %}</table>
+</div>{% endif %}
+
+<div class="card"><h2>Booked</h2>
+  {% if booked %}<table><tr><th>When</th><th>Student</th><th>Topic</th><th></th></tr>
+  {% for s in booked %}<tr>
+    <td><b>{{ s.starts_at|fmt }}</b><br><small>until {{ s.ends_at|fmt_clock }}{% if show_tutor %} · {{ s.tutor_first }}{% endif %}</small></td>
+    <td>{{ who(s) }}</td>
+    <td>{{ s.topic }}{% if s.ticket_id %}<br><small><a href="/support/{{ s.ticket_id }}">Ticket #{{ s.ticket_id }}</a></small>{% endif %}{% if s.plan_id %}<br><small><a href="/plans/{{ s.plan_id }}">Catch-up plan</a></small>{% endif %}</td>
+    <td class="actions">{% if s.started %}{{ mark_form(s) }}{% else %}
+      <a class="btn sm ghost" href="/office-hours/bookings/{{ s.booking_id }}.ics">Calendar</a>
+      <details class="inline-details"><summary class="btn sm ghost">Cancel…</summary>
+        <form method="post" action="/office-hours/slots/{{ s.id }}/cancel" class="stack">{{ csrf_field() }}
+          <label>Tell {{ s.s_first }} why <input type="text" name="reason" required maxlength="300" placeholder="e.g. I’m ill today, please book Thursday instead"></label>
+          <button class="btn sm warn">Cancel slot and tell {{ s.s_first }}</button></form></details>{% endif %}</td>
+  </tr>{% endfor %}</table>
+  {% else %}{{ empty('No upcoming bookings.') }}{% endif %}
+</div>
+
+<div class="grid g2">
+  <div class="card"><h2>Free slots</h2>
+    {% for day, items in open_days %}<h3>{{ day }}</h3><div class="row" style="margin-bottom:.75rem">
+      {% for s in items %}<form method="post" action="/office-hours/slots/{{ s.id }}/cancel" class="inline">{{ csrf_field() }}
+        <span class="tag">{{ s.starts_at|fmt_clock|replace(' EAT', '') }}{% if show_tutor %} · {{ s.tutor_first }}{% endif %}</span>
+        {% if can_add or g.user.role == 'lead' %}<button class="link" aria-label="Remove the {{ s.starts_at|fmt }} slot" title="Remove slot">✕</button>{% endif %}</form>{% endfor %}
+    </div>{% else %}{{ empty('No free slots in the next 4 weeks.' ~ (' Add some.' if can_add else '')) }}{% endfor %}
+  </div>
+
+  {% if can_add %}
+  <form class="card stack" method="post" action="/office-hours/slots">{{ csrf_field() }}
+    <h2>Add slots</h2>
+    <div class="grid g3">
+      <label>Date<input type="date" name="day" value="{{ default_day }}" required></label>
+      <label>From<input type="time" name="start" value="14:00" required></label>
+      <label>To<input type="time" name="end" value="16:00" required></label>
+    </div>
+    <div class="grid g2">
+      <label>Each slot<select name="length">{% for n in lengths %}<option value="{{ n }}"{% if n == 30 %} selected{% endif %}>{{ n }} minutes</option>{% endfor %}</select></label>
+      <label>Repeat<select name="weeks">{% for n in range(1, 9) %}<option value="{{ n }}">{{ 'This date only' if n == 1 else 'Weekly for ' ~ n ~ ' weeks' }}</option>{% endfor %}</select></label>
+    </div>
+    <label>Meeting link or room <small>(only booked students see it)</small><input type="text" name="location" maxlength="300" placeholder="https://meet.google.com/… or Room 2"></label>
+    <div class="form-actions"><button class="btn">Add slots</button></div>
+  </form>
+  {% endif %}
+</div>
+
+{% if recent %}<div class="card"><h2>Last 3 weeks</h2><table>
+  {% for b in recent %}<tr><td>{{ b.starts_at|fmt }}{% if show_tutor %}<br><small>{{ b.tutor_first }}</small>{% endif %}</td><td><a href="/students/{{ b.student_id }}">{{ b.s_first }} {{ b.s_last }}</a><br><small>{{ b.topic }}</small></td>
+    <td>{{ pill({'attended': 'good', 'no_show': 'bad', 'cancelled': 'neutral'}[b.status], {'attended': 'Attended', 'no_show': 'Didn’t come', 'cancelled': 'Cancelled'}[b.status]) }}
+    {% if b.outcome_note %}<br><small>{{ b.outcome_note }}</small>{% endif %}{% if b.cancel_reason %}<br><small>{{ b.cancel_reason }}</small>{% endif %}</td></tr>{% endfor %}
+</table></div>{% endif %}
+{% endblock %}

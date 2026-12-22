@@ -57,9 +57,9 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     app.after_request(audit_staff_writes)
 
-    from .views import (account, attendance, auth as auth_views, help as help_views, lead, manage, reports, staff, student,
-                        support, timeline, workload)
-    for bp in (auth_views.bp, account.bp, manage.bp, reports.bp, workload.bp, timeline.bp, attendance.bp, help_views.bp, lead.bp, staff.bp, support.bp, student.bp):
+    from .views import (account, attendance, auth as auth_views, help as help_views, lead, manage, office_hours, reports, staff,
+                        student, support, timeline, trends, workload)
+    for bp in (auth_views.bp, account.bp, manage.bp, reports.bp, workload.bp, timeline.bp, attendance.bp, help_views.bp, trends.bp, office_hours.bp, lead.bp, staff.bp, support.bp, student.bp):
         app.register_blueprint(bp)
 
     @app.get("/")

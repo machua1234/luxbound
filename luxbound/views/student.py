@@ -64,8 +64,13 @@ def progress():
         any_overdue=any(s["d"]["overdue"] for s in groups["action"]),
         open_tickets=[t for t in tickets if t["status"] != "resolved"],
         plans=[p for p in plans_for(g.user["id"]) if p["status"] != "completed"], tutor=tutor,
-        attendance=_attendance(g.user["id"]),
+        attendance=_attendance(g.user["id"]), office=office_summary(g.user["id"], at),
     )
+
+
+def office_summary(student_id, at):
+    from ..officehours import summary_for
+    return summary_for(student_id, at)
 
 
 def _attendance(student_id):

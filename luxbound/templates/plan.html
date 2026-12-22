@@ -10,6 +10,7 @@
   <div class="row"><form method="post" action="/plans/{{ p.id }}/agree" class="inline">{{ csrf_field() }}<button class="btn good">Agree to this plan</button></form>
     <a class="btn ghost" href="/support/new">Something needs to change</a></div>
   {% endif %}
+  {% if is_owner and p.status != 'completed' %}<p class="muted" style="margin-bottom:0">Want to talk it through? <a href="/office-hours?plan={{ p.id }}">Book office hours with your tutor</a>.</p>{% endif %}
   {% if not is_owner and p.status != 'completed' %}
   <form method="post" action="/plans/{{ p.id }}/complete" class="inline">{{ csrf_field() }}<button class="btn ghost">Mark check-in done / plan complete</button></form>
   {% endif %}

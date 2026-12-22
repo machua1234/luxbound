@@ -18,10 +18,12 @@ CHOICES = {
         ("issue_fix", "Fixes shared for an issue several students reported"),
         ("tutor_change", "Changes to your assigned tutor"),
         ("attendance", "Check-ins after missing live classes"),
+        ("office_hours", "Office hours bookings, reminders and cancellations"),
     ],
     "staff": [
         ("staff_alert", "Alerts: catch-ups needed, unanswered tickets, recurring issues, new students"),
         ("ticket_reply", "Student replies on tickets"),
+        ("office_hours", "Office hours bookings and cancellations"),
         ("staff_digest", "Monday weekly summary"),
     ],
 }

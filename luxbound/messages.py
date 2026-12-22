@@ -129,3 +129,48 @@ def missed_classes(student, sessions, key):
                    "or anything else, reply to your tutor or select Report a blocker in the portal so we can help.\n\n"
                    "If you were there and this is wrong, let your tutor know and they’ll correct it.",
     )
+
+
+# ── Office hours ────────────────────────────────────────────────────────────────────────
+
+def _where(b):
+    return f" Join here: {b['location']}." if b.get("location") else ""
+
+
+def office_hours_booked(b):
+    when = fmt(b["starts_at"])
+    notify(b["student_id"], "office_hours", dedupe_key=f"oh-booked:{b['id']}", link="/office-hours",
+           title=f"Office hours booked with {b['tutor_first']}: {when}",
+           body=f"You’re booked with {b['tutor_first']} on {when} to go through: {b['topic']}.{_where(b)} "
+                "Can’t make it? Cancel in the portal so someone else can have the slot.",
+           email_subject=f"Office hours booked: {fmt_date(b['starts_at'])} at {fmt_time(b['starts_at'])}")
+    notify(b["tutor_id"], "office_hours", dedupe_key=f"oh-new:{b['id']}", link="/office-hours",
+           title=f"Office hours booked: {b['first_name']} {b['last_name']}, {when}",
+           body=f"{b['first_name']} wants to go through: {b['topic']}")
+
+
+def office_hours_reminder(b):
+    return notify(b["student_id"], "office_hours", dedupe_key=f"oh-remind:{b['id']}", link="/office-hours",
+                  title=f"Office hours with {b['tutor_first']} at {fmt_time(b['starts_at'])}",
+                  body=f"Your office hours slot with {b['tutor_first']} starts {fmt(b['starts_at'])}.{_where(b)} "
+                       "If you can’t make it, cancel in the portal and book another time.")
+
+
+def office_hours_cancelled(b, recipient_id, actor, reason, late=False):
+    when = fmt(b["starts_at"])
+    if recipient_id == b["student_id"]:
+        notify(recipient_id, "office_hours", dedupe_key=f"oh-cancel:{b['id']}:{recipient_id}", link="/office-hours",
+               title=f"Your office hours on {when} were cancelled",
+               body=f"{actor['first_name']} cancelled your slot on {when}."
+                    f"{' Reason: ' + reason if reason else ''} Book another time in the portal.")
+    else:
+        notify(recipient_id, "office_hours", dedupe_key=f"oh-cancel:{b['id']}:{recipient_id}", link="/office-hours",
+               title=f"{'Late cancellation' if late else 'Cancelled'}: {b['first_name']} {b['last_name']}, {when}",
+               body=f"{b['first_name']} cancelled their office hours slot on {when}. The slot is open again.")
+
+
+def office_hours_no_show(b):
+    return notify(b["student_id"], "office_hours", dedupe_key=f"oh-noshow:{b['id']}", link="/office-hours",
+                  title="We missed you at office hours",
+                  body=f"{b['tutor_first']} was ready for your slot on {fmt(b['starts_at'])} but you weren’t there. "
+                       "Book another time when you can, and cancel in the portal if plans change, so the slot can go to someone else.")

@@ -52,6 +52,8 @@ Demo password: `luxdev123`
 | Help articles | Everyone | `/help`: fixes written up by tutors, searchable by error text. The support form suggests matching articles while a student types |
 | Attendance | Tutor / lead | `/attendance`: live classes from Squad, with tutors confirming who attended |
 | Activity timeline | Tutor / lead | `/students/<id>/timeline`: everything that happened for one student, newest first, filterable |
+| Office hours | Everyone | `/office-hours`: tutors publish 1:1 slots, students book one with their own tutor (optionally about a ticket or catch-up plan), and tutors mark who came |
+| Trends | Tutor / lead | `/trends`: week by week, the share of required work submitted, live class attendance, first tutor replies within one working day, tickets raised, early-warning flags and office hours. Tutors see their own students; the lead can filter by cohort and tutor. CSV download |
 
 Submission status and support status are kept separate and shown **side by side** on every student-facing record.
 
@@ -97,6 +99,8 @@ Rules run every 15 minutes (`RULES_INTERVAL_MIN`) and after every status change.
 | Ticket with no tutor reply after 1 working day (Mon–Fri, EAT) | Flagged to the cohort lead to follow up or reassign |
 | ≥3 students (`RECURRING_THRESHOLD`) with open tickets on the same skill within 14 days | Recurring issue and a shared-fix follow-up. The fix goes to every affected student with a “Can you proceed?” check |
 | Missed 2 live classes in a row (`MISSED_CLASSES_THRESHOLD`; excused ones don't count) | Check-in follow-up for the tutor, and a private “we missed you” notice pointing to the recordings. Closed automatically when the student next attends |
+| Office hours booking starts in 2 hours | Reminder to the student (unless they booked inside those 2 hours) |
+| Booked office hours ended over an hour ago and nobody marked them | Follow-up for the tutor to mark attended or didn't come. A no-show gets a private note asking them to cancel next time |
 | Tutor requests a revision | Message listing the exact missing deliverables and the resubmission deadline |
 
 The deadline used for reminders is `due_override_at` (approved extension, resubmission, or catch-up date) if one is set, otherwise the original. Students added mid-cohort aren't chased for deadlines that passed before they joined. All notice wording is in `luxbound/messages.py`.
@@ -150,6 +154,8 @@ luxbound/
   digest.py       Monday weekly summary for tutors and the lead
   prefs.py        which notices each person gets by email (some always are)
   kb.py           help article search and suggestions
+  officehours.py  office hours slots, bookings, reminders, no-shows, calendar files
+  trends.py       week-by-week figures and the SVG charts
   security.py     sign-in limits, audit log, production readiness check
   backup.py       nightly / on-demand SQLite backups
   auth.py         sessions, passwords, CSRF, who can see what
@@ -157,8 +163,17 @@ luxbound/
   views/          routes for each area
   templates/      Jinja pages
 tests/            pytest: rules engine, end-to-end, management / account / reports / digest,
-                  workload / timeline / email preferences, help articles / attendance / security
+                  workload / timeline / email preferences, help articles / attendance / security,
+                  office hours / trends
 ```
+
+## Office hours
+
+Tutors add slots on **Office hours**: a date, a time range split into 15–60 minute slots, repeated weekly for up to 8 weeks, and a meeting link or room that only the booked student sees. Overlapping and past slots are skipped. Students book their own tutor's free slots up to 21 days ahead and until an hour before the start, and say what they want to go through. They can hold 2 upcoming bookings at once. Booking from a ticket or a catch-up plan links it, so the tutor sees the context. Both sides are told about bookings and cancellations, and the student can add the booking to their calendar (`.ics`). A tutor who can't make it cancels the slot with a reason, and the student is told. Attended / didn't come shows on the student record and timeline, and in Trends.
+
+## Trends
+
+**Trends** compares weeks (Monday to Sunday, EAT) so you can see whether things are getting better. Required work counts the share of items due that week that are submitted *now* (approved, awaiting review or the student says submitted), so earlier weeks fill in as tutors catch up. First replies are counted by the week the ticket was raised, and tickets still inside their first working day aren't counted yet. Each chart has a *Show the numbers* table, and `/trends.csv` downloads the same figures.
 
 ## Help articles
 

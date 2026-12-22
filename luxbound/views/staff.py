@@ -122,8 +122,13 @@ def student(student_id):
                           WHERE f.student_id = ? AND f.status = 'open' ORDER BY f.due_at""", student_id),
         notices=all_("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 12", student_id),
         tutors=all_("SELECT * FROM users WHERE role = 'tutor' AND active = 1 ORDER BY first_name") if g.user["role"] == "lead" else [],
-        attendance=attendance_summary(student_id),
+        attendance=attendance_summary(student_id), office=office_summary(student_id, at),
     )
+
+
+def office_summary(student_id, at):
+    from ..officehours import summary_for
+    return summary_for(student_id, at)
 
 
 def attendance_summary(student_id):

@@ -4,13 +4,13 @@ from flask import Blueprint, render_template, request
 from ..db import all_
 from ..rules import student_name
 from ..status import SUBMISSION_STATUSES
-from ..timeutil import utcnow
+from ..timeutil import fmt, utcnow
 from .staff import load_student, staff_only
 
 bp = Blueprint("timeline", __name__)
 
 FILTERS = [("all", "Everything"), ("work", "Submissions"), ("notices", "Notices sent"),
-           ("support", "Support"), ("attendance", "Attendance"), ("plans", "Plans & follow-ups"), ("account", "Account")]
+           ("support", "Support"), ("attendance", "Attendance"), ("office", "Office hours"), ("plans", "Plans & follow-ups"), ("account", "Account")]
 
 
 def _label(status):
@@ -80,6 +80,18 @@ def build_timeline(student_id: int) -> list[dict]:
         add(c["held_at"], "attendance", "🎓", f"{c['title']}: {c['status']}",
             "from Squad import" if c["source"] == "import" else "", f"/attendance/{c['id']}",
             c["first_name"] if c["source"] == "tutor" else "Import", tone)
+
+    for b in all_("""SELECT b.*, sl.starts_at, t.first_name AS tutor, c.first_name AS canceller, m.first_name AS marker
+                     FROM bookings b JOIN office_slots sl ON sl.id = b.slot_id JOIN users t ON t.id = sl.tutor_id
+                     LEFT JOIN users c ON c.id = b.cancelled_by LEFT JOIN users m ON m.id = b.marked_by
+                     WHERE b.student_id = ?""", student_id):
+        add(b["created_at"], "office", "🗓", f"Booked office hours with {b['tutor']} for {fmt(b['starts_at'])}",
+            _short(b["topic"]), "/office-hours", "Student", "info")
+        add(b["cancelled_at"], "office", "✕", "Office hours booking cancelled", _short(b["cancel_reason"]), None, b["canceller"])
+        if b["status"] in ("attended", "no_show"):
+            add(b["marked_at"], "office", "🧑‍🏫",
+                "Came to office hours" if b["status"] == "attended" else "Didn’t come to office hours",
+                _short(b["outcome_note"]), None, b["marker"], "good" if b["status"] == "attended" else "bad")
 
     for a in all_("""SELECT a.*, u.first_name FROM activity a LEFT JOIN users u ON u.id = a.actor_id
                      WHERE a.student_id = ?""", student_id):

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% set title = 'Trends' %}
+{% macro change(pair, unit='pts') %}{% set v, delta = pair %}{% if delta is not none and delta != 0 %}<span class="delta {{ 'up' if delta > 0 else 'down' }}">{{ '▲' if delta > 0 else '▼' }} {{ delta|abs }} {{ unit }} vs the week before</span>{% elif delta == 0 %}<span class="delta">Same as the week before</span>{% endif %}{% endmacro %}
+{% macro kpi(label, pair, good_at=80, warn_at=60) %}{% set v = pair[0] %}
+<div class="stat {{ '' if v is none else 'good' if v >= good_at else 'warn' if v >= warn_at else 'bad' }}"><div class="v">{{ '–' if v is none else v ~ '%' }}</div><div class="l">{{ label }}</div><div class="s">{{ change(pair) }}</div></div>{% endmacro %}
+{% macro numbers(head, rows) %}<details class="numbers"><summary>Show the numbers</summary><table><tr><th>Week</th>{% for h in head %}<th>{{ h }}</th>{% endfor %}</tr>
+  {% for label in labels %}<tr><td>{{ label }}</td>{% for cell in rows[loop.index0] %}<td>{{ '–' if cell is none else cell }}</td>{% endfor %}</tr>{% endfor %}</table></details>{% endmacro %}
+{% block body %}
+<h1>Trends</h1>
+<p class="sub">Week by week for {{ 'your' if g.user.role == 'tutor' else 'the selected' }} {{ d.students }} student{{ 's' if d.students != 1 }}. Weeks start on Monday (EAT), and this week only counts what has happened so far.</p>
+
+<form class="row filters" method="get" action="/trends">
+  {% if cohorts|length > 1 %}<label for="f-cohort" class="sr-only">Cohort</label><select id="f-cohort" name="cohort"><option value="">All cohorts</option>{% for c in cohorts %}<option value="{{ c.id }}"{% if c.id == cohort_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>{% endif %}
+  {% if tutors %}<label for="f-tutor" class="sr-only">Tutor</label><select id="f-tutor" name="tutor"><option value="">All tutors</option>{% for t in tutors %}<option value="{{ t.id }}"{% if t.id == tutor_id %} selected{% endif %}>{{ t.first_name }}’s students</option>{% endfor %}</select>{% endif %}
+  <label for="f-weeks" class="sr-only">Weeks</label><select id="f-weeks" name="weeks">{% for w in week_choices %}<option value="{{ w }}"{% if w == n %} selected{% endif %}>Last {{ w }} weeks</option>{% endfor %}</select>
+  <button class="btn sm">Show</button>
+  <a class="btn sm ghost" href="/trends.csv{{ '?' ~ qs if qs }}">Download CSV</a>
+</form>
+
+<div class="stats">
+  {{ kpi('Required work submitted, latest week', headline.work) }}
+  {{ kpi('Live class attendance, latest week', headline.attendance) }}
+  {{ kpi('Tickets answered within 1 working day', headline.sla) }}
+  {{ stat('Students needing attention now', d.attention, 'warn' if d.attention else 'good', 'Open catch-up or missed-class flags, or an active catch-up plan') }}
+</div>
+
+<div class="grid g2">
+  <div class="card"><h2>Required work submitted</h2>
+    <p class="muted">Of the assignments and projects due each week, the share submitted so far (approved, awaiting review, or the student says submitted).</p>
+    {{ charts.work }}
+    {{ numbers(['Due', 'Submitted', 'Confirmed not submitted', 'Not checked', '%'], tables.work) }}
+  </div>
+  <div class="card"><h2>Live class attendance</h2>
+    <p class="muted">Present or late, out of everyone recorded. Excused absences don’t count.</p>
+    {{ charts.attendance }}
+    {{ numbers(['Classes', 'Attended', 'Recorded', '%'], tables.attendance) }}
+  </div>
+  <div class="card"><h2>First tutor reply within one working day</h2>
+    <p class="muted">By the week the ticket was raised. Tickets still inside their first working day aren’t counted yet.</p>
+    {{ charts.sla }}
+    {{ numbers(['Raised', 'Replied', 'Median first reply (h)', 'Within 1 working day %'], tables.tickets) }}
+  </div>
+  <div class="card"><h2>Tickets raised</h2>
+    <p class="muted">A rising count can mean a hard week or a gap in the material. Check <a href="/support">Tickets</a> for repeats.</p>
+    {{ charts.raised }}
+  </div>
+  <div class="card"><h2>Early-warning flags</h2>
+    <p class="legend">{% for k, name, cls in flag_kinds %}<span><i class="sw {{ cls }}"></i>{{ name }}</span>{% endfor %}</p>
+    {{ charts.flags }}
+    {{ numbers(flag_kinds|map(attribute=1)|list, tables.flags) }}
+  </div>
+  <div class="card"><h2>Office hours</h2>
+    <p class="legend"><span><i class="sw c-good"></i>Attended</span><span><i class="sw c-bad"></i>Didn’t come</span></p>
+    {{ charts.office }}
+    {{ numbers(['Attended', 'Didn’t come', 'Cancelled'], tables.office) }}
+  </div>
+</div>
+{% endblock %}

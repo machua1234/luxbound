@@ -37,6 +37,12 @@
     {{ section('Approved', groups.done, 'Nothing approved yet.') }}
   </div>
 </div>
+{% if office.upcoming %}
+<div class="card"><h2>Office hours</h2>
+  {% for b in office.upcoming %}<p style="margin:.25rem 0"><b>{{ b.starts_at|fmt }}</b> with {{ b.tutor_first }} · {{ b.topic }}</p>{% endfor %}
+  <a class="btn sm ghost" href="/office-hours">Manage bookings</a>
+</div>
+{% endif %}
 {% if attendance.rows %}
 <div class="card"><h2>Live classes{% if attendance.rate is not none %} · {{ attendance.rate }}% attended{% endif %}</h2>
   <p class="muted">Recordings are in Squad. If you were in a class marked absent, tell your tutor.</p>

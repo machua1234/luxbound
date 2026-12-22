@@ -30,7 +30,7 @@
   {% for f in followups %}<tr><td>{{ f.owner_first }}</td><td>{{ f.next_action }}</td>
     <td>{% if f.student_id %}<a href="/students/{{ f.student_id }}">{{ f.s_first }} {{ f.s_last }}</a>{% endif %}{% if f.ticket_id %} <a href="/support/{{ f.ticket_id }}">ticket #{{ f.ticket_id }}</a>{% endif %}{% if f.issue_id %} <a href="/issues/{{ f.issue_id }}">issue</a>{% endif %}{% if f.plan_id %} <a href="/plans/{{ f.plan_id }}">plan</a>{% endif %}</td>
     <td>{{ pill('bad', 'Overdue · ' ~ f.due_at|fmt) if f.late else due(f.due_at, at) }}</td>
-    <td class="actions">{% if f.kind == 'catch_up' %}<a class="btn sm" href="/students/{{ f.student_id }}/plan">Propose plan</a> {% endif %}
+    <td class="actions">{% if f.kind == 'catch_up' %}<a class="btn sm" href="/students/{{ f.student_id }}/plan">Propose plan</a> {% elif f.kind == 'office_hours' %}<a class="btn sm" href="/office-hours">Mark</a> {% endif %}
       <form method="post" action="/followups/{{ f.id }}/done" class="inline">{{ csrf_field() }}<input type="hidden" name="back" value="/queue{{ '?owner=all' if owner == 'all' }}"><button class="btn sm ghost">Done</button></form></td></tr>{% endfor %}
   </table>{% else %}{{ empty('No open follow-ups. 🎉') }}{% endif %}
 </div>

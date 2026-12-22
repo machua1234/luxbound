@@ -84,7 +84,7 @@ def is_staff(u) -> bool:
 
 
 def can_see_student(user, student_id: int) -> bool:
-    """Visible to the student, their assigned tutor, tutors handling their tickets, and the cohort lead."""
+    """Visible to the student, their assigned tutor, tutors handling one of their open tickets, and the cohort lead."""
     if not user:
         return False
     if user["id"] == student_id or user["role"] == "lead":
@@ -94,7 +94,8 @@ def can_see_student(user, student_id: int) -> bool:
     s = get("SELECT tutor_id FROM users WHERE id = ?", student_id)
     if s and s["tutor_id"] == user["id"]:
         return True
-    return bool(get("SELECT 1 FROM tickets WHERE student_id = ? AND assignee_id = ?", student_id, user["id"]))
+    return bool(get("SELECT 1 FROM tickets WHERE student_id = ? AND assignee_id = ? AND status != 'resolved'",
+                    student_id, user["id"]))
 
 
 def can_see_ticket(user, t) -> bool:
