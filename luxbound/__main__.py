@@ -95,8 +95,8 @@ def main(argv=None):
     if args.cmd == "mail-test":
         from .mailer import send_mail, transport_name
 
-        if transport_name() != "smtp":
-            sys.exit("SMTP_HOST is not set in .env — emails are only recorded in the outbox.")
+        if transport_name() == "outbox-only":
+            sys.exit("Neither BREVO_API_KEY nor SMTP_HOST is set — emails are only recorded in the outbox.")
         try:
             send_mail(args.email, "LuxDevHQ Progress & Support — test email", "If you can read this, email sending works.")
         except Exception as err:  # noqa: BLE001

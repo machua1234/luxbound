@@ -3,7 +3,7 @@
 {% macro cohort_select() %}<label>Cohort<select name="cohort_id">{% for c in cohorts %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></label>{% endmacro %}
 {% block body %}
 <h1>Admin</h1>
-<p class="sub">Pilot setup: import the weekly roster and assignments, then tutors confirm status from Squad. Email transport: <b>{{ 'SMTP (live)' if transport == 'smtp' else 'outbox only — set SMTP_HOST in .env to send' }}</b>.</p>
+<p class="sub">Pilot setup: import the weekly roster and assignments, then tutors confirm status from Squad. Email transport: <b>{{ {'brevo': 'Brevo (live)', 'smtp': 'SMTP (live)'}.get(transport, 'outbox only — set BREVO_API_KEY or SMTP_HOST to send') }}</b>.</p>
 <div class="grid g2">
   <form class="card stack" method="post" action="/admin/import/roster" enctype="multipart/form-data">{{ csrf_field() }}
     <h2>1 · Weekly roster</h2><p class="muted">CSV: <code>email, first_name, last_name, tutor_email, role</code>. New people get an invite email.</p>

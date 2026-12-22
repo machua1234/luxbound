@@ -23,7 +23,10 @@ services:
         value: "true"
       - key: RULES_INTERVAL_MIN
         value: "15"
-      # Optional: real email. Fill these in on Render's Environment page.
+      # Real email. Render's free plan blocks SMTP ports, so use Brevo's API there: set BREVO_API_KEY and MAIL_FROM
+      # (a sender verified in Brevo). The SMTP settings below are for paid instances or other hosts.
+      - key: BREVO_API_KEY
+        sync: false
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT

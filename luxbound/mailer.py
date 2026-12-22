@@ -1,17 +1,33 @@
-"""Email over SMTP. With SMTP_HOST unset, mail is only recorded in the outbox (Admin → Outbox).
+"""Sending email: through Brevo's web API, or over SMTP. With neither set up, mail is only recorded in the outbox
+(Admin → Outbox).
 
-This is the only place that talks to a mail server. notify.py records every email in the `outbox` table and then calls
-`send_mail`; `python -m luxbound mail-test` and the readiness check use `transport_name`. Settings come from
-SMTP_HOST, SMTP_PORT (default 587), SMTP_SECURE, SMTP_USER, SMTP_PASS and MAIL_FROM.
+This is the only place that talks to a mail service. notify.py records every email in the `outbox` table and then calls
+`send_mail`; `python -m luxbound mail-test` and the readiness check use `transport_name` / `is_live`.
+- BREVO_API_KEY: send with Brevo's HTTPS API (free plan: 300 emails a day). Works on hosts that block SMTP ports,
+  such as Render's free plan. MAIL_FROM must be a sender you've verified in Brevo. Used first when set.
+- SMTP_HOST, SMTP_PORT (default 587), SMTP_SECURE, SMTP_USER, SMTP_PASS, MAIL_FROM: any SMTP server, e.g. Gmail.
 """
+import json
 import os
 import smtplib
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
+from email.utils import parseaddr
+
+BREVO_URL = "https://api.brevo.com/v3/smtp/email"
 
 
 def transport_name() -> str:
-    """"smtp" when a mail server is configured, otherwise "outbox-only"."""
+    """"brevo" or "smtp" when email is set up, otherwise "outbox-only"."""
+    if os.environ.get("BREVO_API_KEY"):
+        return "brevo"
     return "smtp" if os.environ.get("SMTP_HOST") else "outbox-only"
+
+
+def is_live() -> bool:
+    """True when emails actually go out (Brevo or SMTP), not just into the outbox."""
+    return transport_name() != "outbox-only"
 
 
 def mail_from() -> str:
@@ -19,8 +35,27 @@ def mail_from() -> str:
     return os.environ.get("MAIL_FROM") or "LuxDevHQ Progress & Support <progress@luxdevhq.test>"
 
 
+def send_brevo(to: str, subject: str, text: str) -> str:
+    """Send one plain-text email with Brevo's API. Raises RuntimeError with Brevo's message if it refuses."""
+    name, addr = parseaddr(mail_from())
+    body = json.dumps({"sender": {"name": name or "LuxDevHQ Progress & Support", "email": addr},
+                       "to": [{"email": to}], "subject": subject, "textContent": text}).encode()
+    req = urllib.request.Request(BREVO_URL, data=body, method="POST", headers={
+        "api-key": os.environ["BREVO_API_KEY"], "content-type": "application/json", "accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            resp.read()
+    except urllib.error.HTTPError as err:
+        # Brevo explains the problem in the body, e.g. an unverified sender or an invalid key.
+        detail = err.read().decode("utf-8", "replace")[:300]
+        raise RuntimeError(f"Brevo refused the email ({err.code}): {detail}") from None
+    return "sent"
+
+
 def send_mail(to: str, subject: str, text: str) -> str:
-    """Returns 'sent', or 'logged' when no SMTP server is configured. Raises on SMTP errors."""
+    """Returns 'sent', or 'logged' when no email service is set up. Raises if the service refuses or can't be reached."""
+    if os.environ.get("BREVO_API_KEY"):
+        return send_brevo(to, subject, text)
     host = os.environ.get("SMTP_HOST")
     if not host:
         return "logged"

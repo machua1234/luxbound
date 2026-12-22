@@ -151,8 +151,9 @@ def readiness(check_demo_passwords=True) -> list[tuple[str, str, str]]:
         "Set COOKIE_SECURE=true once the portal is on HTTPS.", "fail" if https else "warn")
     add(env.get("FLASK_ENV", env.get("NODE_ENV", "")) == "production", "Demo sign-ins hidden (FLASK_ENV=production)",
         "Set FLASK_ENV=production so the login page doesn’t list the demo accounts.")
-    add(transport_name() == "smtp", "Email is sent (SMTP configured)",
-        "Set SMTP_HOST, SMTP_USER, SMTP_PASS and MAIL_FROM. Without them, emails are only recorded in the outbox.", "fail")
+    add(transport_name() != "outbox-only", "Email is sent (Brevo or SMTP set up)",
+        "Set BREVO_API_KEY and MAIL_FROM (or SMTP_HOST, SMTP_USER, SMTP_PASS and MAIL_FROM). Without them, emails are "
+        "only recorded in the outbox.", "fail")
     demo = get("SELECT COUNT(*) AS n FROM users WHERE email LIKE '%@luxdevhq.test' OR email LIKE '%@students.test'")["n"]
     add(demo == 0, "No demo accounts in the database",
         f"{demo} demo accounts (…@luxdevhq.test / …@students.test) exist. Start from an empty database for real use, "
@@ -171,7 +172,7 @@ def readiness(check_demo_passwords=True) -> list[tuple[str, str, str]]:
         f"The demo sign-up code is still on for {', '.join(leaked)}. Make new codes on Admin → Sign-ups.", "fail")
     from .signup import verification_required
     add(verification_required(), "New sign-ups must confirm their email",
-        "Set up SMTP (or REQUIRE_EMAIL_VERIFICATION=true) so people can’t sign up with someone else’s email.")
+        "Set up email (Brevo or SMTP), or REQUIRE_EMAIL_VERIFICATION=true, so people can’t sign up with someone else’s email.")
     add(env.get("SEED_DEMO_IF_EMPTY", "").lower() != "true", "Demo data won’t be loaded automatically",
         "Remove SEED_DEMO_IF_EMPTY, or an empty database will be filled with demo accounts.", "fail")
     last = latest_backup()

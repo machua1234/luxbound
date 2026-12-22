@@ -238,3 +238,44 @@ def test_confirmation_is_off_without_email_and_on_with_smtp(monkeypatch):
     assert verification_required()
     monkeypatch.setenv("REQUIRE_EMAIL_VERIFICATION", "false")
     assert not verification_required()
+
+
+def test_brevo_sends_over_https_and_turns_confirmation_on(monkeypatch):
+    """With BREVO_API_KEY set, mail goes to Brevo's API (no SMTP), and a refusal is reported with Brevo's reason."""
+    import io
+    import json
+    import urllib.error
+
+    from luxbound import mailer
+    from luxbound.signup import verification_required
+
+    sent = []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout):
+        sent.append((req.full_url, dict(req.header_items()), json.loads(req.data)))
+        return Resp(b'{"messageId": "x"}')
+
+    monkeypatch.delenv("REQUIRE_EMAIL_VERIFICATION", raising=False)
+    monkeypatch.setenv("BREVO_API_KEY", "test-key")
+    monkeypatch.setenv("MAIL_FROM", "LuxDevHQ Progress <progress@example.test>")
+    monkeypatch.setattr(mailer.urllib.request, "urlopen", fake_urlopen)
+    assert mailer.transport_name() == "brevo" and verification_required()
+    assert mailer.send_mail("student@example.test", "Hello", "Body text") == "sent"
+    url, headers, body = sent[0]
+    assert url == mailer.BREVO_URL and headers["Api-key"] == "test-key"
+    assert body == {"sender": {"name": "LuxDevHQ Progress", "email": "progress@example.test"},
+                    "to": [{"email": "student@example.test"}], "subject": "Hello", "textContent": "Body text"}
+
+    def refuse(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 400, "Bad Request", {}, io.BytesIO(b'{"message":"sender not valid"}'))
+
+    monkeypatch.setattr(mailer.urllib.request, "urlopen", refuse)
+    with pytest.raises(RuntimeError, match="sender not valid"):
+        mailer.send_mail("student@example.test", "Hello", "Body text")

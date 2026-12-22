@@ -95,13 +95,14 @@ def pick_tutor(cohort_id: int):
 
 def verification_required() -> bool:
     """Must new sign-ups confirm their email? REQUIRE_EMAIL_VERIFICATION=true/false decides; otherwise only when real
-    email (SMTP_HOST) is set up, because without it nobody could ever receive the link."""
+    email (Brevo or SMTP) is set up, because without it nobody could ever receive the link."""
     flag = os.environ.get("REQUIRE_EMAIL_VERIFICATION", "").strip().lower()
     if flag in ("true", "1", "yes", "on"):
         return True
     if flag in ("false", "0", "no", "off"):
         return False
-    return bool(os.environ.get("SMTP_HOST"))
+    from .mailer import is_live
+    return is_live()
 
 
 def unconfirmed(email: str):

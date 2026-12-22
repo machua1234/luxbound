@@ -130,7 +130,8 @@ Copy `.env.example` to `.env` and fill it in. `python -m luxbound` reads it auto
 | `PORT` | 3000 | |
 | `HOST` | 127.0.0.1 | Set `0.0.0.0` to allow other devices on your network |
 | `PORTAL_URL` | `http://localhost:$PORT` | Base URL used for links in emails |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE`, `MAIL_FROM` | — | Without `SMTP_HOST`, emails are only recorded in **Admin → Outbox** |
+| `BREVO_API_KEY` | — | Send email with Brevo's API (free, 300 a day). Use this on Render's free plan, which blocks SMTP. `MAIL_FROM` must be a sender verified in Brevo |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE`, `MAIL_FROM` | — | Without `BREVO_API_KEY` or `SMTP_HOST`, emails are only recorded in **Admin → Outbox** |
 | `DB_PATH` | `data/portal.db` | |
 | `UPLOAD_DIR` | `uploads` | Screenshots, served only to people who can see the ticket |
 | `SESSION_SECRET` | random per start | Set it so sign-in forms survive restarts |
@@ -141,7 +142,7 @@ Copy `.env.example` to `.env` and fill it in. `python -m luxbound` reads it auto
 | `TRUST_PROXY` | false | `true` behind one HTTPS reverse proxy, so the real client IP and scheme are used |
 | `BACKUP_DIR` / `BACKUP_KEEP` | `data/backups` / 14 | |
 | `AUDIT_KEEP_DAYS` | 365 | |
-| `REQUIRE_EMAIL_VERIFICATION` | on when `SMTP_HOST` is set | New sign-ups must click an emailed link first. `true` or `false` overrides |
+| `REQUIRE_EMAIL_VERIFICATION` | on when email is set up | New sign-ups must click an emailed link first. `true` or `false` overrides |
 | `WEEKLY_CHECKINS` | on | `off` stops the Thursday check-in reminder and the silent-weeks follow-up |
 | `WEEKLY_DIGEST` | on | `off` stops the Monday summary for tutors and the lead |
 | `FLASK_ENV=production` | | Hides the demo accounts on the login page |
@@ -190,9 +191,9 @@ The demo seed turns on `COHORT-9JOIN` (Cohort 9 students) and `TUTOR-JOIN`. Prod
 
 ### Email confirmation
 
-When real email is set up (`SMTP_HOST`), a new sign-up must click a link emailed to them before the account works, so nobody can sign up with someone else's email. Until then, the account is switched off: the student has no tutor and gets no reminders, and a tutor doesn't reach the lead's approval list. The link opens a **Confirm my email** button rather than confirming on its own, so mail apps that open links to scan them can't confirm by accident. It works once and expires after 2 days, and **Send a new link** on the sign-in and sign-up pages sends another. Signing up again with an unconfirmed email replaces that account, so a typo or a stranger can't lock an address. On Admin → Sign-ups the lead sees who hasn't confirmed and can **Confirm for them** if the email never arrives.
+When real email is set up (`BREVO_API_KEY` or `SMTP_HOST`), a new sign-up must click a link emailed to them before the account works, so nobody can sign up with someone else's email. Until then, the account is switched off: the student has no tutor and gets no reminders, and a tutor doesn't reach the lead's approval list. The link opens a **Confirm my email** button rather than confirming on its own, so mail apps that open links to scan them can't confirm by accident. It works once and expires after 2 days, and **Send a new link** on the sign-in and sign-up pages sends another. Signing up again with an unconfirmed email replaces that account, so a typo or a stranger can't lock an address. On Admin → Sign-ups the lead sees who hasn't confirmed and can **Confirm for them** if the email never arrives.
 
-`REQUIRE_EMAIL_VERIFICATION=true` forces confirmation on, and `false` forces it off. Without SMTP it's off by default, because nobody could receive the link (the email still appears in Admin → Outbox).
+`REQUIRE_EMAIL_VERIFICATION=true` forces confirmation on, and `false` forces it off. Without email set up it's off by default, because nobody could receive the link (the email still appears in Admin → Outbox).
 
 ## Several cohorts
 
