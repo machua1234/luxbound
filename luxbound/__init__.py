@@ -2,10 +2,11 @@
 import os
 import secrets
 
-from flask import Flask, g, redirect, render_template
+from flask import Flask, g, redirect, render_template, request
 
 from . import ui
 from .auth import check_csrf, load_user
+from .security import audit_staff_writes
 
 
 def upload_dir() -> str:
@@ -27,6 +28,10 @@ def create_app(test_config: dict | None = None) -> Flask:
     if test_config:
         app.config.update(test_config)
     os.makedirs(upload_dir(), exist_ok=True)
+    if os.environ.get("TRUST_PROXY", "").lower() == "true":
+        # Behind one HTTPS reverse proxy (Render, nginx): use the real client IP and scheme.
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     app.jinja_env.globals.update(ui.GLOBALS)
     app.jinja_env.filters.update(ui.FILTERS)
@@ -39,10 +44,22 @@ def create_app(test_config: dict | None = None) -> Flask:
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         resp.headers.setdefault("Referrer-Policy", "same-origin")
         resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        resp.headers.setdefault("Content-Security-Policy",
+                                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                                "script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; "
+                                "form-action 'self'; base-uri 'self'; object-src 'none'")
+        if app.config["COOKIE_SECURE"]:
+            resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        if g.get("user") and request.endpoint != "static":
+            resp.headers.setdefault("Cache-Control", "no-store")  # private pages shouldn't sit in shared caches
         return resp
 
-    from .views import account, auth as auth_views, lead, manage, reports, staff, student, support, timeline, workload
-    for bp in (auth_views.bp, account.bp, manage.bp, reports.bp, workload.bp, timeline.bp, lead.bp, staff.bp, support.bp, student.bp):
+    app.after_request(audit_staff_writes)
+
+    from .views import (account, attendance, auth as auth_views, help as help_views, lead, manage, reports, staff, student,
+                        support, timeline, workload)
+    for bp in (auth_views.bp, account.bp, manage.bp, reports.bp, workload.bp, timeline.bp, attendance.bp, help_views.bp, lead.bp, staff.bp, support.bp, student.bp):
         app.register_blueprint(bp)
 
     @app.get("/")

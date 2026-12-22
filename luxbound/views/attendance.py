@@ -1,0 +1,116 @@
+"""Live class attendance: sessions from Squad, tutors confirm or correct who attended."""
+import re
+
+from flask import Blueprint, abort, flash, g, redirect, render_template, request
+
+from ..auth import role_required
+from ..db import all_, get, run, tx
+from ..imports import _record_attendance
+from ..rules import run_rules
+from ..timeutil import from_local_input, now_iso, to_local_input
+from . import form
+from .staff import my_students
+
+bp = Blueprint("attendance", __name__)
+staff_only = role_required("tutor", "lead")
+lead_only = role_required("lead")
+STATUSES = [("present", "Present"), ("late", "Late"), ("absent", "Absent"), ("excused", "Excused")]
+
+
+def attendance_for(student_id, limit=None):
+    """A student's recorded classes, newest first, plus their attendance rate (excused ones don't count)."""
+    rows = all_(f"""SELECT cs.*, a.status FROM class_sessions cs JOIN users u ON u.cohort_id = cs.cohort_id AND u.id = ?
+                    LEFT JOIN attendance a ON a.session_id = cs.id AND a.student_id = u.id
+                    WHERE cs.held_at <= ? AND cs.held_at >= u.created_at ORDER BY cs.held_at DESC
+                    {'LIMIT ' + str(int(limit)) if limit else ''}""", student_id, now_iso())
+    counted = [r for r in rows if r["status"] in ("present", "late", "absent")]
+    attended = sum(1 for r in counted if r["status"] in ("present", "late"))
+    return rows, (round(attended / len(counted) * 100) if counted else None), attended, len(counted)
+
+
+def rates_by_student():
+    out = {}
+    for r in all_("""SELECT a.student_id, SUM(a.status IN ('present','late')) AS att, SUM(a.status IN ('present','late','absent')) AS n
+                     FROM attendance a JOIN class_sessions cs ON cs.id = a.session_id GROUP BY a.student_id"""):
+        out[r["student_id"]] = round(r["att"] / r["n"] * 100) if r["n"] else None
+    return out
+
+
+@bp.get("/attendance")
+@staff_only
+def index():
+    cohorts = all_("SELECT * FROM cohorts ORDER BY id DESC")
+    cohort_id = request.args.get("cohort", type=int) or (cohorts[0]["id"] if cohorts else None)
+    mine = [s["id"] for s in my_students(g.user)]
+    sessions = all_("SELECT * FROM class_sessions WHERE cohort_id = ? ORDER BY held_at DESC", cohort_id)
+    marks = all_(f"""SELECT a.* FROM attendance a JOIN class_sessions cs ON cs.id = a.session_id
+                     WHERE cs.cohort_id = ? AND a.student_id IN ({','.join('?' * len(mine)) or 'NULL'})""", cohort_id, *mine)
+    for s in sessions:
+        got = [m for m in marks if m["session_id"] == s["id"]]
+        s["counts"] = {k: sum(1 for m in got if m["status"] == k) for k, _ in STATUSES}
+        s["unrecorded"] = max(0, len(mine) - len(got))
+    return render_template("attendance.html", active="/attendance", sessions=sessions, cohorts=cohorts, cohort_id=cohort_id,
+                           n_students=len(mine), default_time=to_local_input(now_iso()))
+
+
+@bp.post("/attendance/new")
+@lead_only
+def create():
+    cohort = get("SELECT * FROM cohorts WHERE id = ?", request.form.get("cohort_id", type=int))
+    code = re.sub(r"\s+", "-", form("code").upper())
+    title, held = form("title"), from_local_input(request.form.get("held_at"))
+    squad = form("squad_url")
+    if not cohort or not code or not title or not held:
+        flash("Give the class a code, a title and a date and time.", "error")
+        return redirect("/attendance")
+    if squad and not re.match(r"^https?://", squad):
+        flash("The Squad link must start with https://", "error")
+        return redirect("/attendance")
+    if get("SELECT 1 FROM class_sessions WHERE cohort_id = ? AND code = ?", cohort["id"], code):
+        flash(f"Code {code} is already used in this cohort.", "error")
+        return redirect("/attendance")
+    sid = run("INSERT INTO class_sessions (cohort_id, code, title, held_at, squad_url, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+              cohort["id"], code, title, held, squad, now_iso()).lastrowid
+    flash(f"Added {title}. Mark who attended below.", "ok")
+    return redirect(f"/attendance/{sid}")
+
+
+def load_session(sid):
+    s = get("SELECT cs.*, c.name AS cohort_name FROM class_sessions cs JOIN cohorts c ON c.id = cs.cohort_id WHERE cs.id = ?", sid)
+    if not s:
+        abort(404)
+    return s
+
+
+@bp.get("/attendance/<int:sid>")
+@staff_only
+def session(sid):
+    s = load_session(sid)
+    students = [u for u in my_students(g.user) if u["cohort_id"] == s["cohort_id"]]
+    marks = {m["student_id"]: m for m in all_("SELECT * FROM attendance WHERE session_id = ?", sid)}
+    for u in students:
+        u["mark"] = marks.get(u["id"])
+        u["joined_after"] = u["created_at"] > s["held_at"]
+    return render_template("attendance_session.html", active="/attendance", s=s, students=students, statuses=STATUSES,
+                           future=s["held_at"] > now_iso())
+
+
+@bp.post("/attendance/<int:sid>")
+@staff_only
+def save(sid):
+    s = load_session(sid)
+    allowed = {u["id"] for u in my_students(g.user) if u["cohort_id"] == s["cohort_id"]}
+    now = now_iso()
+    changed = 0
+    with tx():
+        for key, value in request.form.items():
+            if not key.startswith("st_") or not key[3:].isdigit():
+                continue
+            student_id = int(key[3:])
+            if student_id not in allowed or value not in dict(STATUSES):
+                continue
+            c, u = _record_attendance(sid, student_id, value, "tutor", g.user["id"], now)
+            changed += c + u
+    run_rules()
+    flash(f"Attendance saved ({changed} change{'s' if changed != 1 else ''}).", "ok")
+    return redirect(f"/attendance/{sid}")

@@ -3,8 +3,10 @@
 {% block body %}
 <p><a href="/support">← Technical Support</a></p>
 <h1>Report a blocker</h1><p class="sub">The more specific you are, the faster your tutor can help. Only you and the staff supporting you can see this.</p>
-<form class="card stack" method="post" action="/support" enctype="multipart/form-data" style="max-width:760px">
-  {{ csrf_field() }}
+{% if article %}<div class="flash" role="status">We’ll tell your tutor you already tried <a href="/help/{{ article.id }}">{{ article.title }}</a>.</div>{% endif %}
+<div class="grid support-layout">
+<form class="card stack" method="post" action="/support" enctype="multipart/form-data" id="ticket-form">
+  {{ csrf_field() }}{% if article %}<input type="hidden" name="article_id" value="{{ article.id }}">{% endif %}
   <label>Which skill is this about?<select name="skill" required>{% for s in skills %}<option {{ 'selected' if s == pre_skill }}>{{ s }}</option>{% endfor %}</select></label>
   <label>Affected assignment <small>(if there is one)</small><select name="assignment_id"><option value="">None / not sure</option>{% for a in assignments %}<option value="{{ a.id }}" {{ 'selected' if a.id == pre }}>{{ a.title }}</option>{% endfor %}</select></label>
   <label>What were you trying to do?<textarea name="trying_to_do" required placeholder="e.g. Import the sales CSV into PostgreSQL with \copy"></textarea></label>
@@ -13,4 +15,33 @@
   <label>What have you tried so far?<textarea name="tried" required placeholder="e.g. Changed DateStyle, re-saved the CSV as UTF-8…"></textarea></label>
   <div class="form-actions"><button class="btn">Send to my tutor</button><a class="btn ghost" href="/support">Cancel</a></div>
 </form>
+<aside class="card kb-suggest" aria-labelledby="kb-h">
+  <h2 id="kb-h">Before you send: these might fix it</h2>
+  <div id="kb-list" aria-live="polite">
+    {% for a in suggestions %}<div class="kb-item"><a href="/help/{{ a.id }}" target="_blank" rel="noopener"><b>{{ a.title }}</b></a> <span class="tag">{{ a.skill }}</span><div class="muted">{{ a.snippet }}</div></div>
+    {% else %}<p class="muted">Suggestions appear as you describe the problem. You can also <a href="/help" target="_blank" rel="noopener">search help articles</a>.</p>{% endfor %}
+  </div>
+</aside>
+</div>
+<script>
+(function () {
+  var f = document.getElementById("ticket-form"), list = document.getElementById("kb-list"), timer;
+  if (!f || !window.fetch) return;
+  function esc(s) { var d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
+  function run() {
+    var text = [f.trying_to_do.value, f.error_text.value].join("\n");
+    var url = "/help/suggest?skill=" + encodeURIComponent(f.skill.value) + "&text=" + encodeURIComponent(text.slice(0, 2000));
+    fetch(url, {credentials: "same-origin"}).then(function (r) { return r.ok ? r.json() : []; }).then(function (items) {
+      if (!items.length) { list.innerHTML = '<p class="muted">No matching help articles yet. Send it to your tutor.</p>'; return; }
+      list.innerHTML = items.map(function (a) {
+        return '<div class="kb-item"><a href="/help/' + a.id + '" target="_blank" rel="noopener"><b>' + esc(a.title) + '</b></a> <span class="tag">' +
+          esc(a.skill) + '</span><div class="muted">' + esc(a.snippet) + '</div>' + (a.helped ? '<small>Helped ' + a.helped + ' student' + (a.helped === 1 ? '' : 's') + '</small>' : '') + '</div>';
+      }).join("");
+    }).catch(function () {});
+  }
+  function later() { clearTimeout(timer); timer = setTimeout(run, 450); }
+  ["input", "change"].forEach(function (ev) { f.addEventListener(ev, function (e) {
+    if (["skill", "trying_to_do", "error_text"].indexOf(e.target.name) >= 0) later(); }); });
+})();
+</script>
 {% endblock %}

@@ -64,7 +64,14 @@ def progress():
         any_overdue=any(s["d"]["overdue"] for s in groups["action"]),
         open_tickets=[t for t in tickets if t["status"] != "resolved"],
         plans=[p for p in plans_for(g.user["id"]) if p["status"] != "completed"], tutor=tutor,
+        attendance=_attendance(g.user["id"]),
     )
+
+
+def _attendance(student_id):
+    from .attendance import attendance_for
+    rows, rate, attended, counted = attendance_for(student_id, limit=6)
+    return dict(rows=rows, rate=rate, attended=attended, counted=counted)
 
 
 def load_submission(sub_id):

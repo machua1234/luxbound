@@ -116,3 +116,72 @@ def import_statuses(rows, cohort, actor_id):
                    VALUES (?, ?, ?, ?, 'Squad export', ?)""", s["id"], actor_id, s["status"], status, now)
             updated += 1
     return 0, updated, errors
+
+
+ATTENDANCE_STATUS = {
+    "present": "present", "attended": "present", "yes": "present", "y": "present", "1": "present", "joined": "present",
+    "late": "late", "absent": "absent", "no": "absent", "n": "absent", "0": "absent", "missed": "absent",
+    "excused": "excused", "apology": "excused",
+}
+
+
+def import_attendance(rows, cohort, actor_id, absent_missing=False):
+    """Squad attendance: email, session_code, session_date, session_title, status (present/late/absent/excused).
+    Never overwrites what a tutor recorded by hand. With absent_missing, students not listed for a class are absent."""
+    created = updated = 0
+    errors = []
+    now = now_iso()
+    sessions = {}
+    with tx():
+        for i, row in enumerate(rows, start=2):
+            code = re.sub(r"\s+", "-", row.get("session_code", "").strip().upper())
+            if not code:
+                errors.append(f"row {i}: session_code required")
+                continue
+            if code not in sessions:
+                s = get("SELECT * FROM class_sessions WHERE cohort_id = ? AND code = ?", cohort["id"], code)
+                if not s:
+                    date = row.get("session_date", "").strip()
+                    held = parse_import_date(date if " " in date or "T" in date or not date else date + " 18:00")
+                    if not held:
+                        errors.append(f"row {i}: new session {code} needs a session_date like 2026-12-10 18:00")
+                        sessions[code] = None
+                        continue
+                    sid = run("""INSERT INTO class_sessions (cohort_id, code, title, held_at, created_at) VALUES (?, ?, ?, ?, ?)""",
+                              cohort["id"], code, row.get("session_title") or code, held, now).lastrowid
+                    s = get("SELECT * FROM class_sessions WHERE id = ?", sid)
+                sessions[code] = s
+            s = sessions[code]
+            if not s:
+                continue
+            status = ATTENDANCE_STATUS.get(row.get("status", "").strip().lower())
+            student = get("SELECT * FROM users WHERE email = ? AND role = 'student' AND cohort_id = ?",
+                          row.get("email", "").strip(), cohort["id"])
+            if not student or not status:
+                errors.append(f"row {i}: unknown student or status")
+                continue
+            created_n, updated_n = _record_attendance(s["id"], student["id"], status, "import", actor_id, now)
+            created += created_n
+            updated += updated_n
+        if absent_missing:
+            for s in (x for x in sessions.values() if x):
+                for st in all_("""SELECT id FROM users WHERE role = 'student' AND active = 1 AND cohort_id = ? AND created_at <= ?
+                                  AND id NOT IN (SELECT student_id FROM attendance WHERE session_id = ?)""",
+                               cohort["id"], s["held_at"], s["id"]):
+                    run("""INSERT INTO attendance (session_id, student_id, status, source, recorded_by, updated_at)
+                           VALUES (?, ?, 'absent', 'import', ?, ?)""", s["id"], st["id"], actor_id, now)
+                    created += 1
+    return created, updated, errors
+
+
+def _record_attendance(session_id, student_id, status, source, actor_id, now):
+    old = get("SELECT * FROM attendance WHERE session_id = ? AND student_id = ?", session_id, student_id)
+    if not old:
+        run("""INSERT INTO attendance (session_id, student_id, status, source, recorded_by, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?)""", session_id, student_id, status, source, actor_id, now)
+        return 1, 0
+    if (old["source"] == "tutor" and source != "tutor") or old["status"] == status:
+        return 0, 0
+    run("UPDATE attendance SET status = ?, source = ?, recorded_by = ?, updated_at = ? WHERE session_id = ? AND student_id = ?",
+        status, source, actor_id, now, session_id, student_id)
+    return 0, 1

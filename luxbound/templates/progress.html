@@ -37,4 +37,10 @@
     {{ section('Approved', groups.done, 'Nothing approved yet.') }}
   </div>
 </div>
+{% if attendance.rows %}
+<div class="card"><h2>Live classes{% if attendance.rate is not none %} · {{ attendance.rate }}% attended{% endif %}</h2>
+  <p class="muted">Recordings are in Squad. If you were in a class marked absent, tell your tutor.</p>
+  <div class="row">{% for c in attendance.rows %}<span>{{ pill({'present': 'good', 'late': 'info', 'absent': 'bad', 'excused': 'neutral'}.get(c.status, 'neutral'), c.title ~ ': ' ~ (c.status or 'not recorded')) }}</span>{% endfor %}</div>
+</div>
+{% endif %}
 {% endblock %}

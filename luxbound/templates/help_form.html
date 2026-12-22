@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% set title = 'Edit help article' if aid else 'Write a help article' %}
+{% block body %}
+<p><a href="{{ '/help/' ~ aid if aid else '/help' }}">← {{ 'Back to the article' if aid else 'Help articles' }}</a></p>
+<h1>{{ title }}</h1>
+<p class="sub">Every student can read help articles. Describe the problem and the fix in general terms, and leave out student names and anything private from the ticket.</p>
+{% include "_errors.html" %}
+<form class="card stack" method="post" style="max-width:820px">{{ csrf_field() }}
+  <input type="hidden" name="issue_id" value="{{ v.issue_id or '' }}"><input type="hidden" name="ticket_id" value="{{ v.ticket_id or '' }}">
+  <label for="skill">Skill</label>
+  <input type="text" id="skill" name="skill" list="skill-list" value="{{ v.skill }}" required>
+  <datalist id="skill-list">{% for s in skills %}<option value="{{ s }}">{% endfor %}</datalist>
+  <label for="title">Title <small>(the problem, in the words a student would search for)</small></label>
+  <input type="text" id="title" name="title" value="{{ v.title }}" maxlength="160" required>
+  <label for="symptoms">What it looks like <small>(error message or symptoms, used to match new tickets)</small></label>
+  <textarea id="symptoms" name="symptoms" class="code" rows="4">{{ v.symptoms }}</textarea>
+  <label for="body">The fix <small>(steps, a snippet, links to the recording)</small></label>
+  <textarea id="body" name="body" rows="12" required>{{ v.body }}</textarea>
+  <div class="form-actions"><button class="btn">{{ 'Save' if aid else 'Publish' }}</button><a class="btn ghost" href="{{ '/help/' ~ aid if aid else '/help' }}">Cancel</a></div>
+</form>
+{% endblock %}

@@ -5,6 +5,8 @@ from flask import Blueprint, current_app, flash, g, make_response, redirect, ren
 from ..accounts import send_reset
 from ..auth import consume_token, end_session, hash_password, start_session, verify_password
 from ..db import get, run
+from ..security import (audit, clear_login_failures, login_blocked, record_login_failure,
+                        reset_allowed)
 from ..timeutil import now_iso
 from . import form, safe_back
 
@@ -32,11 +34,23 @@ def login():
 
 @bp.post("/login")
 def login_post():
-    email = form("email")
+    email = form("email")[:254]
+    wait = login_blocked(email)
+    if wait:
+        audit("auth.login_blocked", email)
+        flash(f"Too many sign-in attempts. Wait {wait} minute{'s' if wait != 1 else ''} and try again, "
+              "or use Forgot password.", "error")
+        resp = make_response(auth_page("login", next=request.form.get("next", ""), email=email), 429)
+        resp.headers["Retry-After"] = str(wait * 60)
+        return resp
     user = get("SELECT * FROM users WHERE email = ? AND active = 1", email)
     if not user or not verify_password(request.form.get("password", ""), user["password_hash"]):
+        record_login_failure(email)
+        audit("auth.login_failed", email, actor_id=user["id"] if user else None)
         flash("That email and password don’t match. If you haven’t set a password yet, use the link in your invite email.", "error")
         return redirect("/login?email=" + quote(email))
+    clear_login_failures(email)
+    audit("auth.login", user["email"], actor_id=user["id"])
     resp = make_response(redirect(safe_back(request.form.get("next"), "/")))
     start_session(resp, user["id"])
     return resp
@@ -44,6 +58,8 @@ def login_post():
 
 @bp.post("/logout")
 def logout():
+    if g.user:
+        audit("auth.logout", g.user["email"])
     resp = make_response(redirect("/login"))
     end_session(resp)
     return resp
@@ -69,6 +85,8 @@ def set_password_post():
         return redirect(f"/set-password?token={tok['token']}")
     run("UPDATE users SET password_hash = ? WHERE id = ?", hash_password(pw), tok["user_id"])
     run("UPDATE tokens SET used_at = ? WHERE token = ?", now_iso(), tok["token"])
+    run("DELETE FROM sessions WHERE user_id = ?", tok["user_id"])  # a reset signs out every other device
+    audit("auth.password_set", tok["purpose"], actor_id=tok["user_id"])
     resp = make_response(redirect("/"))
     start_session(resp, tok["user_id"])
     return resp
@@ -81,8 +99,10 @@ def forgot():
 
 @bp.post("/forgot")
 def forgot_post():
-    user = get("SELECT * FROM users WHERE email = ? AND active = 1", form("email"))
-    if user:
+    email = form("email")[:254]
+    user = get("SELECT * FROM users WHERE email = ? AND active = 1", email)
+    if user and reset_allowed(email):  # same message either way, so it can't be used to find accounts
         send_reset(user["id"])
+        audit("auth.reset_requested", email, actor_id=user["id"])
     flash("If that email is registered, a reset link is on its way.", "ok")
     return redirect("/login")

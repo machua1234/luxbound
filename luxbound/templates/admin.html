@@ -4,7 +4,7 @@
 {% block body %}
 <h1>Admin</h1>
 <p class="sub">Pilot setup: import the weekly roster and assignments, then tutors confirm status from Squad. Email transport: <b>{{ 'SMTP (live)' if transport == 'smtp' else 'outbox only — set SMTP_HOST in .env to send' }}</b>.</p>
-<div class="grid g3">
+<div class="grid g2">
   <form class="card stack" method="post" action="/admin/import/roster" enctype="multipart/form-data">{{ csrf_field() }}
     <h2>1 · Weekly roster</h2><p class="muted">CSV: <code>email, first_name, last_name, tutor_email, role</code>. New people get an invite email.</p>
     {{ cohort_select() }}<label>Or new cohort name<input type="text" name="new_cohort" placeholder="Cohort 10"></label>
@@ -19,6 +19,11 @@
     <h2>3 · Squad status export <small class="muted">(later)</small></h2><p class="muted">Use only once Squad provides a reliable export. CSV: <code>email, assignment_code, status</code> where status is <code>submitted</code>, <code>not_submitted</code>, <code>approved</code>.</p>
     {{ cohort_select() }}<label>File<input type="file" name="file" accept=".csv,text/csv" required></label>
     <div class="form-actions"><button class="btn ghost">Import statuses</button></div><a href="/static/samples/status.csv">Sample file</a></form>
+  <form class="card stack" method="post" action="/admin/import/attendance" enctype="multipart/form-data">{{ csrf_field() }}
+    <h2>4 · Class attendance</h2><p class="muted">Squad attendance CSV: <code>email, session_code, session_date, session_title, status</code> where status is <code>present</code>, <code>late</code>, <code>absent</code> or <code>excused</code>. New classes are created from the code and date (EAT). Never overwrites what a tutor marked.</p>
+    {{ cohort_select() }}<label>File<input type="file" name="file" accept=".csv,text/csv" required></label>
+    <label class="check"><input type="checkbox" name="absent_missing" value="1"> Students not listed for a class were absent (use when the export only lists attendees)</label>
+    <div class="form-actions"><button class="btn ghost">Import attendance</button></div><a href="/static/samples/attendance.csv">Sample file</a></form>
 </div>
 
 <div class="grid g2">
@@ -41,6 +46,10 @@
       <div class="grid g2"><input type="text" name="first_name" placeholder="First name" aria-label="First name" required><input type="text" name="last_name" placeholder="Last name" aria-label="Last name"></div>
       <div class="grid g2" style="margin-top:.5rem"><input type="email" name="email" placeholder="Email" aria-label="Email" required><select name="role" aria-label="Role"><option value="tutor">Tutor</option><option value="lead">Cohort lead</option></select></div>
       <div class="form-actions"><button class="btn sm">Invite</button></div></form></div>
+  <div>
   <div class="card"><h2>Email outbox</h2><p class="muted">Every email the portal has sent, with the time it was sent. Invite and reset links are here too.</p><a class="btn sm ghost" href="/admin/outbox">Open outbox</a></div>
+  <div class="card"><h2>Security</h2><p class="muted">Every change staff make and every sign-in is recorded. Backups run nightly at 02:00 EAT.</p>
+    <div class="row"><a class="btn sm ghost" href="/admin/audit">Audit log</a><a class="btn sm ghost" href="/admin/readiness">Production readiness &amp; backups</a></div></div>
+  </div>
 </div>
 {% endblock %}

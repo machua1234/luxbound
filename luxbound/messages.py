@@ -112,3 +112,20 @@ def ticket_reply(ticket, author, recipient_id):
 
 def staff_alert(user_id, title, body, link, dedupe_key=None):
     return notify(user_id, "staff_alert", title=title, body=body, link=link, dedupe_key=dedupe_key)
+
+
+def missed_classes(student, sessions, key):
+    """Private, supportive check-in after missing live classes in a row (recordings stay in Squad)."""
+    n = len(sessions)
+    names = ", ".join(s["title"] for s in sessions)
+    return notify(
+        student["id"], "attendance", dedupe_key=f"missed:{key}", link="/progress",
+        title=f"We missed you in the last {n} live classes",
+        body=f"You weren’t marked present in {names}. Catch up with the recordings in Squad, and if something is "
+             "getting in the way, a technical problem or anything else, tell your tutor or report a blocker in the portal.",
+        email_subject=f"We missed you in the last {n} live classes",
+        email_body=f"Hi {student['first_name']},\n\nOur records show you weren’t in the last {n} live classes "
+                   f"({names}).\n\nThe recordings are in Squad. If something is getting in the way, a technical problem "
+                   "or anything else, reply to your tutor or select Report a blocker in the portal so we can help.\n\n"
+                   "If you were there and this is wrong, let your tutor know and they’ll correct it.",
+    )

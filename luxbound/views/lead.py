@@ -8,12 +8,12 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from ..auth import login_required, role_required
 from ..db import all_, get, run
 from ..accounts import send_invite
-from ..imports import import_assignments, import_roster, import_statuses, parse_csv
+from ..imports import import_assignments, import_attendance, import_roster, import_statuses, parse_csv
 from ..mailer import transport_name
 from ..rules import recurring_threshold, run_rules
 from ..status import SUBMITTED, derive
-from ..timeutil import iso, now_iso, parse, utcnow
-from . import form
+from ..timeutil import fmt, iso, now_iso, parse, utcnow
+from . import form, safe_back
 
 bp = Blueprint("lead", __name__)
 lead_only = role_required("lead")
@@ -135,6 +135,52 @@ def digest_now():
     return redirect("/admin")
 
 
+@bp.get("/admin/audit")
+@lead_only
+def audit_log():
+    actor = request.args.get("actor", type=int)
+    q = request.args.get("q", "").strip()
+    where, params = [], []
+    if actor:
+        where.append("l.actor_id = ?")
+        params.append(actor)
+    if q:
+        where.append("(l.action LIKE ? OR l.target LIKE ? OR l.detail LIKE ?)")
+        params += [f"%{q}%"] * 3
+    rows = all_(f"""SELECT l.*, u.first_name, u.last_name, u.role FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id
+                    {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY l.id DESC LIMIT 300""", *params)
+    if request.args.get("format") == "csv":
+        from .reports import csv_response
+        return csv_response("audit-log", ["When (EAT)", "Who", "Role", "Action", "Target", "Details", "IP"],
+                            [[fmt(r["created_at"]), f"{r['first_name'] or ''} {r['last_name'] or ''}".strip(), r["role"] or "",
+                              r["action"], r["target"] or "", r["detail"] or "", r["ip"] or ""] for r in rows])
+    return render_template("audit.html", active="/admin", rows=rows, q=q, actor=actor,
+                           keep_days=int(os.environ.get("AUDIT_KEEP_DAYS") or 365),
+                           people=all_("SELECT id, first_name, last_name FROM users WHERE role IN ('tutor','lead') ORDER BY first_name"))
+
+
+@bp.get("/admin/readiness")
+@lead_only
+def readiness_page():
+    from ..backup import backup_dir, keep, list_backups
+    from ..security import readiness
+    checks = readiness()
+    return render_template("readiness.html", active="/admin", checks=checks, backups=list_backups()[:10], backup_dir=backup_dir(), keep=keep(),
+                           failing=sum(1 for c in checks if c[0] == "fail"), warning=sum(1 for c in checks if c[0] == "warn"))
+
+
+@bp.post("/admin/backup")
+@lead_only
+def backup_now_view():
+    from ..backup import backup_now
+    try:
+        b = backup_now()
+        flash(f"Backup saved: {b['name']} ({b['size'] // 1024} KB).", "ok")
+    except Exception as err:  # noqa: BLE001
+        flash(f"Backup failed: {err}", "error")
+    return redirect(safe_back(request.form.get("back"), "/admin/readiness"))
+
+
 @bp.get("/admin/outbox")
 @lead_only
 def outbox():
@@ -193,6 +239,13 @@ def import_assignments_view():
 @lead_only
 def import_status_view():
     return handle_import("Squad status", lambda rows, c: import_statuses(rows, c, g.user["id"]), rules=True)
+
+
+@bp.post("/admin/import/attendance")
+@lead_only
+def import_attendance_view():
+    return handle_import("Attendance", lambda rows, c: import_attendance(rows, c, g.user["id"],
+                                                                         request.form.get("absent_missing") == "1"), rules=True)
 
 
 @bp.post("/admin/staff")

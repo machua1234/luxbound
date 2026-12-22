@@ -65,8 +65,12 @@ def support_new():
         return redirect("/support")
     pre = request.args.get("assignment", type=int)
     pre_skill = (get("SELECT skill FROM assignments WHERE id = ?", pre) or {}).get("skill", "") if pre else ""
+    pre_skill = request.args.get("skill", "")[:80] or pre_skill
+    article = get("SELECT id, title FROM articles WHERE id = ? AND status = 'published'", request.args.get("article", type=int))
+    from ..kb import suggest
     return render_template(
         "support_new.html", active="/support", pre=pre, pre_skill=pre_skill, skills=skills_for(g.user["cohort_id"]),
+        article=article, suggestions=[] if article else suggest(pre_skill, ""),
         assignments=all_("SELECT id, title FROM assignments WHERE cohort_id = ? ORDER BY due_at DESC", g.user["cohort_id"]),
     )
 
@@ -92,6 +96,9 @@ def support_create():
     if g.user["role"] != "student":
         abort(403)
     trying, tried = form("trying_to_do"), form("tried")
+    article = get("SELECT title FROM articles WHERE id = ?", request.form.get("article_id", type=int))
+    if article and tried:
+        tried += f"\n\n(Read the help article “{article['title']}” first; it didn’t fix it.)"
     if not trying or not tried:
         flash("Please describe what you were trying to do and what you tried.", "error")
         return redirect("/support/new")
@@ -243,6 +250,7 @@ def issue(issue_id):
                                   WHERE t.issue_id = ? ORDER BY t.created_at""", i["id"])
                if can_see_ticket(g.user, t) or i["owner_id"] == g.user["id"]]
     return render_template("issue.html", active="/support", issue=i, tickets=tickets,
+                           article=get("SELECT id, title FROM articles WHERE issue_id = ? ORDER BY id DESC LIMIT 1", i["id"]),
                            answered=sum(1 for t in tickets if t["can_proceed"]),
                            open_count=sum(1 for t in tickets if t["status"] != "resolved"))
 

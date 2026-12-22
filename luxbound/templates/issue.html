@@ -22,6 +22,10 @@
   {% else %}
     <div class="card"><h2>Shared fix</h2><p>{{ (issue.fix_text or '—')|nl2br }}</p></div>
   {% endif %}
+  {% if issue.fix_text or article %}<div class="card"><h2>Help article</h2>
+    {% if article %}<p>Students can find this fix in <a href="/help/{{ article.id }}">{{ article.title }}</a>.</p>
+    {% else %}<p class="muted">Save the fix as a help article so students who hit this later find it before opening a ticket.</p>
+    <a class="btn sm" href="/help/new?issue={{ issue.id }}">Save as help article</a>{% endif %}</div>{% endif %}
   </div>
 </div>
 {% endblock %}

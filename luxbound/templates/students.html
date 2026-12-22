@@ -8,13 +8,14 @@
   </div></div>
 <div class="card">
 {% if rows %}
-<table><tr><th>Student</th>{% if g.user.role == 'lead' %}<th>Tutor</th>{% endif %}<th>Completed (due so far)</th><th>Submission status</th><th>Support status</th></tr>
+<table><tr><th>Student</th>{% if g.user.role == 'lead' %}<th>Tutor</th>{% endif %}<th>Completed (due so far)</th><th>Submission status</th><th>Support status</th><th>Attendance</th></tr>
 {% for r in rows %}<tr>
   <td><a href="/students/{{ r.u.id }}">{{ r.u.first_name }} {{ r.u.last_name }}</a>{% if not r.u.active %} {{ pill('neutral', 'Deactivated') }}{% endif %}<br><small>{{ r.u.email }}</small></td>
   {% if g.user.role == 'lead' %}<td>{{ r.u.tutor_first or '—' }}</td>{% endif %}
   <td>{{ bar(r.done, r.past_due) }}<small>{{ r.done }}/{{ r.past_due }}</small></td>
   <td>{% if r.overdue %}{{ pill('bad', r.overdue ~ ' overdue') }}{% endif %} {% if r.unchecked %}{{ pill('warn', r.unchecked ~ ' to verify') }}{% endif %} {% if not r.overdue and not r.unchecked %}{{ pill('good', 'On track') }}{% endif %}</td>
-  <td>{% if r.t %}{{ pill('warn' if r.t.waiting else 'info', r.t.n ~ ' open ticket' ~ ('s' if r.t.n > 1 else '')) }}{% else %}<span class="muted">None</span>{% endif %}</td></tr>{% endfor %}
+  <td>{% if r.t %}{{ pill('warn' if r.t.waiting else 'info', r.t.n ~ ' open ticket' ~ ('s' if r.t.n > 1 else '')) }}{% else %}<span class="muted">None</span>{% endif %}</td>
+  <td>{% if r.attendance is none %}<span class="muted">—</span>{% else %}{{ pill('good' if r.attendance >= 80 else ('warn' if r.attendance >= 60 else 'bad'), r.attendance ~ '%') }}{% endif %}</td></tr>{% endfor %}
 </table>
 {% else %}{{ empty('No students assigned yet.') }}{% endif %}
 </div>

@@ -17,6 +17,8 @@ services:
         generateValue: true
       - key: COOKIE_SECURE
         value: "true"
+      - key: TRUST_PROXY
+        value: "true"
       - key: SEED_DEMO_IF_EMPTY
         value: "true"
       - key: RULES_INTERVAL_MIN

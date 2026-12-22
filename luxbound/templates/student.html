@@ -15,6 +15,11 @@
       <td>{{ x.d.due|fmt }}{% if x.due_override_at %}<br><small>{{ x.override_reason }}</small>{% endif %}</td><td>{{ pill(x.d.tone, x.d.staff) }}</td></tr>{% endfor %}</table></div>
   <div>
     <div class="card"><h2>Support status</h2>{% if tickets %}<table>{% for t in tickets %}<tr><td><a href="/support/{{ t.id }}">#{{ t.id }} {{ t.skill }}</a>{% if t.assignment_title %}<br><small>{{ t.assignment_title }}</small>{% endif %}</td><td>{{ ticket_pill(t) }}</td></tr>{% endfor %}</table>{% else %}{{ empty('No tickets.') }}{% endif %}</div>
+    <div class="card"><h2>Attendance{% if attendance.rate is not none %} · {{ attendance.rate }}%{% endif %}</h2>
+      {% if attendance.rows %}<p class="muted">{{ attendance.attended }} of {{ attendance.counted }} recorded classes attended (excused not counted).</p>
+      <table>{% for c in attendance.rows %}<tr><td><a href="/attendance/{{ c.id }}">{{ c.title }}</a><br><small>{{ c.held_at|fmt }}</small></td>
+        <td>{{ pill({'present': 'good', 'late': 'info', 'absent': 'bad', 'excused': 'neutral'}.get(c.status, 'warn'), (c.status or 'not recorded')|cap) }}</td></tr>{% endfor %}</table>
+      {% else %}{{ empty('No classes recorded yet.') }}{% endif %}</div>
     <div class="card"><h2>Catch-up plans</h2>{% for p in plans %}<p><a href="/plans/{{ p.id }}">{{ p.created_at|fmt }}</a> {{ pill('info' if p.status == 'proposed' else 'good', p.status) }}<br><small>Check-in {{ p.check_in_at|fmt }}</small></p>{% else %}{{ empty('None.') }}{% endfor %}</div>
     <div class="card"><h2>Account</h2>
       <p class="muted">{% if not s.active %}{{ pill('neutral', 'Deactivated') }} Can’t sign in and gets no reminders.{% elif s.password_hash %}Has signed in before.{% else %}Hasn’t set a password yet.{% endif %}</p>

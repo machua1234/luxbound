@@ -17,6 +17,7 @@ CHOICES = {
         ("ticket_reply", "Replies to your support tickets"),
         ("issue_fix", "Fixes shared for an issue several students reported"),
         ("tutor_change", "Changes to your assigned tutor"),
+        ("attendance", "Check-ins after missing live classes"),
     ],
     "staff": [
         ("staff_alert", "Alerts: catch-ups needed, unanswered tickets, recurring issues, new students"),

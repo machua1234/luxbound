@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% set title = a.title %}
+{% block body %}
+<p><a href="/help">← Help articles</a></p>
+<div class="row" style="justify-content:space-between"><div>
+  <h1>{{ a.title }}{% if a.status == 'archived' %} {{ pill('neutral', 'Archived') }}{% endif %}</h1>
+  <p class="sub"><span class="tag">{{ a.skill }}</span> · Written by {{ a.author_first or 'a tutor' }} · updated {{ a.updated_at|fmt_day }}{% if helped %} · helped {{ helped }} student{{ 's' if helped != 1 }}{% endif %}</p></div>
+  {% if can_edit %}<div class="row"><a class="btn sm ghost" href="/help/{{ a.id }}/edit">Edit</a>
+    <form method="post" action="/help/{{ a.id }}/archive" class="inline">{{ csrf_field() }}<button class="btn sm ghost">{{ 'Restore' if a.status == 'archived' else 'Archive' }}</button></form></div>{% endif %}</div>
+
+<div class="split">
+  <div>
+    {% if a.symptoms %}<div class="card"><h2>What it looks like</h2><pre class="code-block">{{ a.symptoms }}</pre></div>{% endif %}
+    <div class="card"><h2>The fix</h2><div class="kb-body">{{ a.body|nl2br }}</div></div>
+  </div>
+  <div>
+    {% if g.user.role == 'student' %}
+    <div class="card"><h2>Did this solve it?</h2>
+      {% if mine %}<p class="muted">You said {{ '“yes”' if mine.helpful else '“no”' }}. You can change your answer.</p>{% endif %}
+      <form method="post" action="/help/{{ a.id }}/feedback" class="row">{{ csrf_field() }}
+        <button class="btn good" name="helpful" value="1">Yes, I can carry on</button>
+        <button class="btn ghost" name="helpful" value="0">No, I’m still stuck</button>
+      </form>
+      <p class="muted"><small>“No” takes you to the support form, with this article noted for your tutor.</small></p></div>
+    {% else %}
+    <div class="card"><h2>Feedback</h2><p>{{ helped }} said it helped · {{ not_helped }} said it didn’t · {{ a.views }} student views</p>
+      {% if a.issue_id %}<p><a href="/issues/{{ a.issue_id }}">From the shared fix for issue #{{ a.issue_id }}</a></p>{% elif a.ticket_id %}<p><a href="/support/{{ a.ticket_id }}">From ticket #{{ a.ticket_id }}</a></p>{% endif %}</div>
+    {% endif %}
+    {% if related %}<div class="card"><h2>Related</h2>{% for r in related %}<p><a href="/help/{{ r.id }}">{{ r.title }}</a><br><small class="muted">{{ r.skill }}</small></p>{% endfor %}</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

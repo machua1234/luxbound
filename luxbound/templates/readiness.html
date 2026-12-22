@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% set title = 'Production readiness' %}
+{% block body %}
+<p><a href="/admin">← Admin</a></p>
+<h1>Production readiness</h1>
+<p class="sub">Check these before real students use the portal. {% if failing %}<b style="color:var(--bad)">{{ failing }} must be fixed</b>{% if warning %} and {{ warning }} to review{% endif %}.{% elif warning %}{{ warning }} to review.{% else %}Everything looks ready.{% endif %} The same list is printed by <code>python -m luxbound check</code>.</p>
+<div class="card">
+<ul class="checklist">
+{% for level, title, advice in checks %}
+  <li class="{{ level }}"><span class="mark" aria-hidden="true">{{ {'ok': '✓', 'warn': '!', 'fail': '✕'}[level] }}</span>
+    <div><b>{{ title }}</b> <span class="sr-only">{{ {'ok': 'OK', 'warn': 'Review', 'fail': 'Must fix'}[level] }}</span>{% if advice %}<div class="muted">{{ advice }}</div>{% endif %}</div></li>
+{% endfor %}
+</ul>
+</div>
+<div class="card"><div class="row" style="justify-content:space-between"><h2>Backups</h2>
+  <form method="post" action="/admin/backup" class="inline">{{ csrf_field() }}<button class="btn sm">Back up now</button></form></div>
+  <p class="muted">Saved to <code>{{ backup_dir }}</code>, newest {{ keep }} kept. They include password hashes: copy them somewhere private, off this server. To restore, stop the portal, copy a backup over the database file (<code>DB_PATH</code>), and start it again.</p>
+  {% if backups %}<table><tr><th>File</th><th>Taken</th><th>Size</th></tr>{% for b in backups %}<tr><td><code>{{ b.name }}</code></td><td>{{ b.at.isoformat()|fmt }}</td><td>{{ (b.size / 1024)|round|int }} KB</td></tr>{% endfor %}</table>
+  {% else %}{{ empty('No backups yet.') }}{% endif %}
+</div>
+{% endblock %}

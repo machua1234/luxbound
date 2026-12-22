@@ -82,12 +82,14 @@ def students():
         """SELECT student_id, COUNT(*) AS n, SUM(status = 'awaiting_tutor') AS waiting FROM tickets
            WHERE status != 'resolved' GROUP BY student_id""")}
     show_all = g.user["role"] == "lead" and request.args.get("show") == "all"
+    from .attendance import rates_by_student
+    rates = rates_by_student()
     rows = []
     for u in my_students(g.user, include_inactive=show_all):
         mine = [s for s in subs if s["student_id"] == u["id"]]
         past_due = [s for s in mine if s["d"]["past"]]
         rows.append(dict(
-            u=u, t=open_tickets.get(u["id"]), past_due=len(past_due),
+            u=u, t=open_tickets.get(u["id"]), past_due=len(past_due), attendance=rates.get(u["id"]),
             done=sum(1 for s in past_due if s["status"] in SUBMITTED),
             overdue=sum(1 for s in mine if s["d"]["overdue"]),
             unchecked=sum(1 for s in mine if s["d"]["needs_confirm"]),
@@ -120,7 +122,14 @@ def student(student_id):
                           WHERE f.student_id = ? AND f.status = 'open' ORDER BY f.due_at""", student_id),
         notices=all_("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 12", student_id),
         tutors=all_("SELECT * FROM users WHERE role = 'tutor' AND active = 1 ORDER BY first_name") if g.user["role"] == "lead" else [],
+        attendance=attendance_summary(student_id),
     )
+
+
+def attendance_summary(student_id):
+    from .attendance import attendance_for
+    rows, rate, attended, counted = attendance_for(student_id, limit=8)
+    return dict(rows=rows, rate=rate, attended=attended, counted=counted)
 
 
 @bp.post("/students/<int:student_id>/tutor")

@@ -218,7 +218,68 @@ CREATE TABLE IF NOT EXISTS notification_prefs (
   PRIMARY KEY (user_id, kind)
 );
 
+-- Knowledge base: shared fixes written up as help articles, suggested before a student opens a ticket
+CREATE TABLE IF NOT EXISTS articles (
+  id INTEGER PRIMARY KEY,
+  skill TEXT NOT NULL,
+  title TEXT NOT NULL,
+  symptoms TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  issue_id INTEGER REFERENCES issues(id),
+  ticket_id INTEGER REFERENCES tickets(id),
+  author_id INTEGER REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published','archived')),
+  views INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS article_feedback (
+  article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  helpful INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (article_id, user_id)
+);
+-- Live classes (from Squad) and who attended
+CREATE TABLE IF NOT EXISTS class_sessions (
+  id INTEGER PRIMARY KEY,
+  cohort_id INTEGER NOT NULL REFERENCES cohorts(id),
+  code TEXT NOT NULL,
+  title TEXT NOT NULL,
+  held_at TEXT NOT NULL,
+  squad_url TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  UNIQUE (cohort_id, code)
+);
+CREATE TABLE IF NOT EXISTS attendance (
+  session_id INTEGER NOT NULL REFERENCES class_sessions(id) ON DELETE CASCADE,
+  student_id INTEGER NOT NULL REFERENCES users(id),
+  status TEXT NOT NULL CHECK (status IN ('present','late','absent','excused')),
+  source TEXT NOT NULL DEFAULT 'tutor',
+  recorded_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (session_id, student_id)
+);
+-- Security: failed sign-ins (rate limiting) and an audit trail of staff and account actions
+CREATE TABLE IF NOT EXISTS login_attempts (
+  id INTEGER PRIMARY KEY,
+  key TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY,
+  actor_id INTEGER REFERENCES users(id),
+  action TEXT NOT NULL,
+  target TEXT,
+  detail TEXT,
+  ip TEXT,
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_sub_student ON submissions(student_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_student ON attendance(student_id);
+CREATE INDEX IF NOT EXISTS idx_login_attempts ON login_attempts(key, at);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
 CREATE INDEX IF NOT EXISTS idx_activity_student ON activity(student_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_notif_kind ON notifications(user_id, kind);
 CREATE INDEX IF NOT EXISTS idx_ticket_student ON tickets(student_id);

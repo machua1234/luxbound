@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% set title = 'Attendance' %}
+{% block body %}
+<div class="row" style="justify-content:space-between"><div><h1>Attendance</h1>
+  <p class="sub">Live classes and who attended. Import Squad attendance in Admin, or mark it here. {{ 'Showing your ' ~ n_students ~ ' students.' if g.user.role == 'tutor' else '' }} Missing two classes in a row starts a check-in follow-up for the tutor.</p></div>
+  {% if cohorts|length > 1 %}<form class="row"><label for="att-cohort" class="sr-only">Cohort</label><select id="att-cohort" name="cohort" onchange="this.form.submit()" style="width:auto">{% for c in cohorts %}<option value="{{ c.id }}" {{ 'selected' if c.id == cohort_id }}>{{ c.name }}</option>{% endfor %}</select></form>{% endif %}</div>
+
+<div class="card">
+{% if sessions %}
+<table><tr><th>Class</th><th>When</th><th>Present</th><th>Late</th><th>Absent</th><th>Excused</th><th>Not recorded</th><th></th></tr>
+{% for s in sessions %}<tr>
+  <td><a href="/attendance/{{ s.id }}">{{ s.title }}</a><br><small>{{ s.code }}</small></td>
+  <td>{{ s.held_at|fmt }}</td>
+  <td>{{ s.counts.present }}</td><td>{{ s.counts.late }}</td>
+  <td>{% if s.counts.absent %}{{ pill('bad', s.counts.absent) }}{% else %}0{% endif %}</td>
+  <td>{{ s.counts.excused }}</td>
+  <td>{% if s.unrecorded %}{{ pill('warn', s.unrecorded) }}{% else %}<span class="muted">0</span>{% endif %}</td>
+  <td class="actions"><a class="btn sm ghost" href="/attendance/{{ s.id }}">Mark</a></td></tr>{% endfor %}
+</table>
+{% else %}{{ empty('No classes yet. Import Squad attendance in Admin' ~ (', or add a class below.' if g.user.role == 'lead' else '.')) }}{% endif %}
+</div>
+
+{% if g.user.role == 'lead' and cohorts %}
+<form class="card stack" method="post" action="/attendance/new" style="max-width:760px">{{ csrf_field() }}
+  <h2>Add a class</h2>
+  <input type="hidden" name="cohort_id" value="{{ cohort_id }}">
+  <div class="grid g2">
+    <div><label for="c-code">Code</label><input type="text" id="c-code" name="code" placeholder="W12-LIVE" required></div>
+    <div><label for="c-held">Date and time (EAT)</label><input type="datetime-local" id="c-held" name="held_at" value="{{ default_time }}" required></div>
+  </div>
+  <label for="c-title">Title</label><input type="text" id="c-title" name="title" placeholder="Week 12 live class: pandas groupby" required>
+  <label for="c-squad">Recording in Squad <small>(optional)</small></label><input type="text" id="c-squad" name="squad_url" placeholder="https://…">
+  <div class="form-actions"><button class="btn">Add class</button></div>
+</form>
+{% endif %}
+{% endblock %}

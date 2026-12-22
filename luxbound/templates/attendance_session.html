@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% set title = s.title %}
+{% block body %}
+<p><a href="/attendance">← Attendance</a></p>
+<h1>{{ s.title }}</h1>
+<p class="sub">{{ s.cohort_name }} · {{ s.held_at|fmt }}{% if s.squad_url %} · <a href="{{ s.squad_url }}" rel="noopener" target="_blank">Recording in Squad</a>{% endif %}. Check Squad and confirm each student. What you record here wins over later imports.</p>
+{% if future %}<div class="flash" role="status">This class hasn’t happened yet.</div>{% endif %}
+<form class="card" method="post">{{ csrf_field() }}
+{% if students %}
+<table><tr><th>Student</th>{% for k, label in statuses %}<th>{{ label }}</th>{% endfor %}<th>Source</th></tr>
+{% for u in students %}<tr>
+  <td><a href="/students/{{ u.id }}">{{ u.first_name }} {{ u.last_name }}</a>{% if u.joined_after %}<br><small class="muted">Joined after this class</small>{% endif %}</td>
+  {% for k, label in statuses %}<td><input type="radio" name="st_{{ u.id }}" value="{{ k }}" {{ 'checked' if u.mark and u.mark.status == k }} aria-label="{{ label }}: {{ u.first_name }} {{ u.last_name }}"></td>{% endfor %}
+  <td><small class="muted">{{ {'tutor': 'Tutor', 'import': 'Squad import'}.get(u.mark.source, '') if u.mark else 'Not recorded' }}</small></td>
+</tr>{% endfor %}
+</table>
+<div class="form-actions" style="margin-top:1rem"><button class="btn">Save attendance</button>
+  <button type="button" class="btn ghost" onclick="document.querySelectorAll('input[type=radio][value=present]').forEach(function(r){var n=r.name;if(!document.querySelector('input[name='+n+']:checked'))r.checked=true;})">Mark everyone not recorded as present</button></div>
+{% else %}{{ empty('No students in this cohort for you.') }}{% endif %}
+</form>
+{% endblock %}

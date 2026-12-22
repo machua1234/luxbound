@@ -1,4 +1,4 @@
-"""Command line: python -m luxbound [run|dev|seed|rules|mail-test EMAIL]. With no command, runs the portal."""
+"""Command line: python -m luxbound [run|dev|seed|rules|backup|check|mail-test EMAIL]. With no command, runs the portal."""
 import argparse
 import json
 import os
@@ -22,6 +22,13 @@ def start_scheduler():
                 print("[rules]", json.dumps(run_rules()), flush=True)
             except Exception as err:  # noqa: BLE001 — keep the scheduler alive
                 print("[rules] failed:", err, file=sys.stderr, flush=True)
+            try:
+                from .backup import maybe_nightly
+                done = maybe_nightly()
+                if done:
+                    print("[backup] saved", done["path"], flush=True)
+            except Exception as err:  # noqa: BLE001
+                print("[backup] failed:", err, file=sys.stderr, flush=True)
             time.sleep(every)
 
     threading.Thread(target=loop, name="rules", daemon=True).start()
@@ -35,6 +42,8 @@ def main(argv=None):
     sub.add_parser("dev", help="start with auto-reload on code changes")
     sub.add_parser("seed", help="reset the database and load the Cohort 9 demo")
     sub.add_parser("rules", help="run the early-warning rules once")
+    sub.add_parser("backup", help="save a backup of the database now")
+    sub.add_parser("check", help="production readiness checklist (exit code 1 if anything must be fixed)")
     mt = sub.add_parser("mail-test", help="send a test email using your SMTP settings")
     mt.add_argument("email")
     args = parser.parse_args(argv)
@@ -55,6 +64,23 @@ def main(argv=None):
 
         print(json.dumps(run_rules(), indent=2))
         return
+    if args.cmd == "backup":
+        from .backup import backup_now
+
+        b = backup_now()
+        print(f"Saved {b['path']} ({b['size'] // 1024} KB).")
+        return
+    if args.cmd == "check":
+        from .security import readiness
+
+        checks = readiness()
+        for level, title, advice in checks:
+            print({"ok": "  ok  ", "warn": " WARN ", "fail": " FAIL "}[level], title)
+            if advice:
+                print("        " + advice)
+        failing = sum(1 for c in checks if c[0] == "fail")
+        print(f"\n{failing} to fix, {sum(1 for c in checks if c[0] == 'warn')} to review.")
+        sys.exit(1 if failing else 0)
     if args.cmd == "mail-test":
         from .mailer import send_mail, transport_name
 

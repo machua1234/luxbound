@@ -1,0 +1,5 @@
+email,session_code,session_date,session_title,status
+achieng@students.test,W12-LIVE,2026-12-17 18:00,Week 12 live class: pandas groupby,present
+kevin@students.test,W12-LIVE,2026-12-17 18:00,Week 12 live class: pandas groupby,late
+faith@students.test,W12-LIVE,2026-12-17 18:00,Week 12 live class: pandas groupby,absent
+daniel@students.test,W12-LIVE,2026-12-17 18:00,Week 12 live class: pandas groupby,excused

@@ -10,7 +10,7 @@ from .staff import load_student, staff_only
 bp = Blueprint("timeline", __name__)
 
 FILTERS = [("all", "Everything"), ("work", "Submissions"), ("notices", "Notices sent"),
-           ("support", "Support"), ("plans", "Plans & follow-ups"), ("account", "Account")]
+           ("support", "Support"), ("attendance", "Attendance"), ("plans", "Plans & follow-ups"), ("account", "Account")]
 
 
 def _label(status):
@@ -72,6 +72,14 @@ def build_timeline(student_id: int) -> list[dict]:
                      WHERE f.student_id = ?""", student_id):
         add(f["created_at"], "plans", "📌", f"Follow-up for {f['owner']}", _short(f["next_action"]), None, "Rules")
         add(f["done_at"], "plans", "☑️", f"Follow-up closed", _short(f["done_note"] or f["next_action"]), None, f["owner"])
+
+    for c in all_("""SELECT cs.title, cs.held_at, cs.id, a.status, a.source, u.first_name FROM attendance a
+                     JOIN class_sessions cs ON cs.id = a.session_id LEFT JOIN users u ON u.id = a.recorded_by
+                     WHERE a.student_id = ?""", student_id):
+        tone = {"present": "good", "late": "info", "absent": "bad", "excused": ""}[c["status"]]
+        add(c["held_at"], "attendance", "🎓", f"{c['title']}: {c['status']}",
+            "from Squad import" if c["source"] == "import" else "", f"/attendance/{c['id']}",
+            c["first_name"] if c["source"] == "tutor" else "Import", tone)
 
     for a in all_("""SELECT a.*, u.first_name FROM activity a LEFT JOIN users u ON u.id = a.actor_id
                      WHERE a.student_id = ?""", student_id):

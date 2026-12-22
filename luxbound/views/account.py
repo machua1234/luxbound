@@ -2,6 +2,7 @@ from flask import Blueprint, flash, g, redirect, render_template, request
 
 from ..auth import COOKIE, hash_password, login_required, verify_password
 from ..db import get, run, tx
+from ..security import audit
 from ..prefs import choices_for, email_prefs, mandatory_for, save_prefs
 from . import form
 
@@ -31,6 +32,7 @@ def change_password():
     errors = []
     if not verify_password(request.form.get("current", ""), stored):
         errors.append("Your current password is not right.")
+        audit("account.password_change_failed", g.user["email"])
     if len(new) < MIN_PASSWORD:
         errors.append(f"The new password needs at least {MIN_PASSWORD} characters.")
     elif new != confirm:
@@ -45,6 +47,7 @@ def change_password():
     with tx():
         run("UPDATE users SET password_hash = ? WHERE id = ?", hash_password(new), g.user["id"])
         run("DELETE FROM sessions WHERE user_id = ? AND token != ?", g.user["id"], token)
+    audit("account.password_changed", g.user["email"])
     flash("Password changed. Any other devices you were signed in on have been signed out.", "ok")
     return redirect("/account")
 

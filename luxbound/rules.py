@@ -15,6 +15,25 @@ from .timeutil import HOUR, DAY, add_working_days, iso, parse, utcnow
 RECURRING_WINDOW = 14 * DAY
 
 
+def missed_in_a_row() -> int:
+    return max(2, int(os.environ.get("MISSED_CLASSES_THRESHOLD") or 2))
+
+
+def attendance_streak(student_id, cohort_id, joined_at, at):
+    """Recorded classes since the student joined, newest first, skipping excused ones.
+    Returns (trailing run of absences, newest recorded row)."""
+    rows = all_("""SELECT cs.*, at.status FROM class_sessions cs
+                   JOIN attendance at ON at.session_id = cs.id AND at.student_id = ?
+                   WHERE cs.cohort_id = ? AND cs.held_at <= ? AND cs.held_at >= ? AND at.status != 'excused'
+                   ORDER BY cs.held_at DESC""", student_id, cohort_id, iso(at), joined_at)
+    run_ = []
+    for r in rows:
+        if r["status"] != "absent":
+            break
+        run_.append(r)
+    return run_, (rows[0] if rows else None)
+
+
 def recurring_threshold() -> int:
     return int(os.environ.get("RECURRING_THRESHOLD") or 3)
 
@@ -54,7 +73,7 @@ def _submission_rows():
 def run_rules(at: datetime | None = None) -> dict:
     at = at or utcnow()
     summary = dict(reminders=0, overdueNotices=0, confirmRequests=0, catchUpFlags=0, ticketFlags=0,
-                   recurringIssues=0, attachedToIssues=0)
+                   recurringIssues=0, attachedToIssues=0, attendanceFlags=0)
     rows = _submission_rows()
 
     # ── Student notices: 24h reminder, overdue notice, or "please confirm" ──────────────
@@ -173,6 +192,35 @@ def run_rules(at: datetime | None = None) -> dict:
             # If a fix was already shared, send it straight to students who report it later.
             if issue["status"] == "fix_shared":
                 msg.fix_shared(t, issue, get("SELECT * FROM users WHERE id = ?", t["student_id"]))
+
+    # ── Signal: missed live classes in a row ────────────────────────────────────────────
+    threshold = missed_in_a_row()
+    for s in all_("""SELECT * FROM users WHERE role = 'student' AND active = 1 AND cohort_id IS NOT NULL
+                     AND EXISTS (SELECT 1 FROM attendance a WHERE a.student_id = users.id)"""):
+        streak, latest = attendance_streak(s["id"], s["cohort_id"], s["created_at"], at)
+        if latest and latest["status"] in ("present", "late"):
+            close_followups("kind = 'attendance' AND student_id = ?", [s["id"]], f"Attended {latest['title']}")
+        if len(streak) < threshold:
+            continue
+        missed = list(reversed(streak))  # oldest first
+        key = f"{s['id']}:{missed[0]['id']}"  # one follow-up per run of absences
+        leads = leads_for(s["cohort_id"])
+        owner_id = s["tutor_id"] or (leads[0]["id"] if leads else None)
+        if not owner_id:
+            continue
+        titles = ", ".join(m["title"] for m in missed)
+        fid = create_followup(
+            "attendance", owner_id,
+            f"{student_name(s)} missed {len(missed)} live classes in a row ({titles}). Check in, point them to the "
+            "recordings in Squad, and find out if something is blocking them.",
+            add_working_days(at, 1), student_id=s["id"], rule_key=f"attend:{key}", at=at,
+        )
+        if fid:
+            summary["attendanceFlags"] += 1
+            msg.missed_classes(s, missed, key)
+            msg.staff_alert(owner_id, f"Missed classes: {student_name(s)}",
+                            f"{student_name(s)} missed {len(missed)} live classes in a row: {titles}.",
+                            f"/students/{s['id']}", dedupe_key=f"alert:attend:{key}")
 
     from .digest import send_weekly_digests
     summary["digests"] = send_weekly_digests(at)

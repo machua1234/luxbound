@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% set title = 'Help articles' %}
+{% block body %}
+<div class="row" style="justify-content:space-between"><div><h1>Help articles</h1>
+  <p class="sub">Fixes for problems other students have already hit, written up by tutors. If none of these solves it, <a href="/support/new">report a blocker</a>{{ ' (students only)' if staff }}.</p></div>
+  {% if staff %}<div class="row"><a class="btn sm ghost" href="{{ '/help' if show_archived else '/help?show=archived' }}">{{ 'Show published' if show_archived else 'Show archived' }}</a><a class="btn sm" href="/help/new">Write an article</a></div>{% endif %}</div>
+
+<form class="card row" method="get" action="/help" role="search">
+  <label for="kb-q" class="sr-only">Search help articles</label>
+  <input type="text" id="kb-q" name="q" value="{{ q }}" placeholder="Paste the error or describe the problem" style="flex:1;min-width:220px">
+  <label for="kb-skill" class="sr-only">Skill</label>
+  <select id="kb-skill" name="skill" style="width:auto"><option value="">All skills</option>{% for s in skills %}<option {{ 'selected' if s == skill }}>{{ s }}</option>{% endfor %}</select>
+  {% if show_archived %}<input type="hidden" name="show" value="archived">{% endif %}
+  <button class="btn">Search</button>
+</form>
+
+<div class="card">
+{% if results %}
+  {% for a in results %}
+  <div class="kb-item">
+    <div><a href="/help/{{ a.id }}"><b>{{ a.title }}</b></a> <span class="tag">{{ a.skill }}</span>{% if a.status == 'archived' %} {{ pill('neutral', 'Archived') }}{% endif %}</div>
+    <div class="muted">{{ a.snippet }}</div>
+    {% if a.helped or (staff and a.not_helped) %}<small>Helped {{ a.helped }} student{{ 's' if a.helped != 1 }}{% if staff %} · didn’t help {{ a.not_helped }}{% endif %}{% if staff %} · {{ a.views }} views{% endif %}</small>{% endif %}
+  </div>
+  {% endfor %}
+{% else %}{{ empty('No articles match. Try fewer words, or paste the first line of the error.' if q or skill else 'No help articles yet. Tutors can turn a shared fix into one from the issue page.') }}{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% set title = 'Audit log' %}
+{% block body %}
+<p><a href="/admin">← Admin</a></p>
+<div class="row" style="justify-content:space-between"><div><h1>Audit log</h1>
+  <p class="sub">Sign-ins, failed sign-ins, password changes, and every change a tutor or cohort lead makes. Passwords and tokens are never recorded. Kept for {{ keep_days }} days.</p></div>
+  <a class="btn sm ghost" href="?{{ request.query_string.decode() }}{{ '&' if request.query_string }}format=csv">Download (CSV)</a></div>
+<form class="card row" method="get" role="search">
+  <label for="a-actor" class="sr-only">Person</label>
+  <select id="a-actor" name="actor" style="width:auto"><option value="">All staff</option>{% for p in people %}<option value="{{ p.id }}" {{ 'selected' if p.id == actor }}>{{ p.first_name }} {{ p.last_name }}</option>{% endfor %}</select>
+  <label for="a-q" class="sr-only">Search</label><input type="text" id="a-q" name="q" value="{{ q }}" placeholder="Search action, email or details" style="flex:1;min-width:200px">
+  <button class="btn">Filter</button>
+</form>
+<div class="card">
+{% if rows %}
+<table><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th><th>IP</th></tr>
+{% for r in rows %}<tr>
+  <td><small>{{ r.created_at|fmt }}</small></td>
+  <td>{{ (r.first_name ~ ' ' ~ (r.last_name or '')) if r.first_name else '—' }}{% if r.role %}<br><small>{{ r.role }}</small>{% endif %}</td>
+  <td>{% if r.action.startswith('auth.login_failed') or r.action.startswith('auth.login_blocked') or r.action.endswith('_failed') %}{{ pill('bad', r.action) }}{% else %}<code>{{ r.action }}</code>{% endif %}<br><small>{{ r.target or '' }}</small></td>
+  <td><small class="audit-detail">{{ r.detail or '' }}</small></td>
+  <td><small>{{ r.ip or '' }}</small></td></tr>{% endfor %}
+</table>
+{% else %}{{ empty('Nothing recorded yet.') }}{% endif %}
+</div>
+{% endblock %}

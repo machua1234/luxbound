@@ -4,6 +4,7 @@
 <p><a href="/support">← Tickets</a></p>
 <h1>#{{ t.id }} · {{ t.skill }} {{ ticket_pill(t) }}</h1>
 <p class="sub">{% if staff %}<a href="/students/{{ t.student_id }}">{{ t.first_name }} {{ t.last_name }}</a> · {% endif %}Opened {{ t.created_at|fmt }} · Handled by {{ (assignee.first_name ~ ' ' ~ assignee.last_name) if assignee else 'unassigned' }}{% if t.escalated_at %} · <b style="color:var(--bad)">flagged to cohort lead {{ t.escalated_at|fmt }}</b>{% endif %}</p>
+{% if staff and messages|selectattr('role', 'ne', 'student')|list %}<p><a class="btn sm ghost" href="/help/new?ticket={{ t.id }}">Save the fix as a help article</a></p>{% endif %}
 
 <div class="sbs">
   <div><h3>Support status</h3>{{ ticket_pill(t) }} <span class="muted">{{ ('waiting ' ~ waited(t.awaiting_since)) if t.status == 'awaiting_tutor' }}</span></div>

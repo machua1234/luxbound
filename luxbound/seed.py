@@ -112,4 +112,39 @@ def seed() -> dict:
         "You only need one WITH — separate CTEs with commas: WITH a AS (...), b AS (...) SELECT ...", replied)
     run("UPDATE tickets SET first_reply_at = ?, resolved_at = ? WHERE id = ?", replied, ago(8 * DAY), resolved)
 
+    # Live classes: everyone attends, except Mercy has missed the last two (→ check-in follow-up for Wanjiru),
+    # Samuel missed the latest one, and Ian sent apologies once.
+    classes = [("W08-LIVE", "Week 8 live class: SQL joins", 24), ("W09-LIVE", "Week 9 live class: CTEs", 17),
+               ("W10-LIVE", "Week 10 live class: importing data", 10), ("W11-LIVE", "Week 11 live class: Python functions", 3)]
+    exceptions = {("mercy", "W10-LIVE"): "absent", ("mercy", "W11-LIVE"): "absent", ("samuel", "W11-LIVE"): "absent",
+                  ("ian", "W09-LIVE"): "excused", ("kevin", "W10-LIVE"): "late"}
+    for code, title, days in classes:
+        cs = run("INSERT INTO class_sessions (cohort_id, code, title, held_at, squad_url, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                 cohort_id, code, title, ago(days * DAY - 15 * HOUR),
+                 f"https://squad.example.com/luxdevhq/cohort-9/recordings/{code.lower()}", now_iso()).lastrowid
+        for name, sid in S.items():
+            tutor = david if name in ("achieng", "kevin", "faith", "daniel") else wanjiru
+            run("""INSERT INTO attendance (session_id, student_id, status, source, recorded_by, updated_at)
+                   VALUES (?, ?, ?, 'tutor', ?, ?)""", cs, sid, exceptions.get((name, code), "present"), tutor, ago(days * DAY - 18 * HOUR))
+
+    # Help articles students can find before opening a ticket.
+    for skill, title, symptoms, body, author, ticket_id in [
+        ("CTEs", "Chaining CTEs: use one WITH, separated by commas",
+         'ERROR:  syntax error at or near "WITH"',
+         "You only need one WITH at the start. Separate each CTE with a comma, and don’t put a semicolon between them:\n\n"
+         "WITH monthly AS (\n  SELECT date_trunc('month', order_date) AS month, SUM(amount) AS revenue FROM sales GROUP BY 1\n),\n"
+         "growth AS (\n  SELECT month, revenue, revenue - LAG(revenue) OVER (ORDER BY month) AS change FROM monthly\n)\n"
+         "SELECT * FROM growth;\n\nThe Week 9 recording in Squad walks through this from 00:42:10.", wanjiru, resolved),
+        ("Python", "pip install fails with “externally-managed-environment”",
+         "error: externally-managed-environment\n× This environment is externally managed",
+         "Your system Python is protected, so install packages into a virtual environment for the project instead:\n\n"
+         "python3 -m venv .venv\nsource .venv/bin/activate      (Windows: .venv\\Scripts\\activate)\npip install pandas\n\n"
+         "Activate the environment each time you open a new terminal. In VS Code, choose the .venv interpreter "
+         "(Ctrl+Shift+P → Python: Select Interpreter).", david, None),
+    ]:
+        run("""INSERT INTO articles (skill, title, symptoms, body, ticket_id, author_id, views, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", skill, title, symptoms, body, ticket_id, author, 6, ago(8 * DAY), ago(8 * DAY))
+    run("INSERT INTO article_feedback (article_id, user_id, helpful, created_at) VALUES (1, ?, 1, ?), (1, ?, 1, ?)",
+        S["samuel"], ago(6 * DAY), S["grace"], ago(5 * DAY))
+
     return run_rules()

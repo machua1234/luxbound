@@ -192,3 +192,22 @@ ol.timeline .ev.good { border-left-color: var(--good); } ol.timeline .ev.bad { b
 ol.timeline .ev.warn { border-left-color: #d97706; } ol.timeline .ev.info { border-left-color: var(--info); }
 ol.timeline .ic { font-size: 1.1rem; line-height: 1.4; text-align: center; }
 ol.timeline .t { font-weight: 600; } ol.timeline .muted { overflow-wrap: anywhere; }
+
+/* ── Help articles ──────────────────────────────────────────────────────────────────── */
+.kb-item { padding: .7rem 0; border-bottom: 1px solid var(--line); } .kb-item:last-child { border-bottom: 0; }
+.kb-item .muted { margin: .15rem 0; }
+.kb-body { line-height: 1.65; overflow-wrap: anywhere; }
+pre.code-block { background: var(--neutral-bg); padding: .8rem 1rem; border-radius: 8px; overflow-x: auto; font-size: .85rem; margin: 0; white-space: pre-wrap; }
+.support-layout { grid-template-columns: minmax(0, 760px) minmax(240px, 1fr); align-items: start; }
+.kb-suggest { position: sticky; top: 5rem; }
+@media (max-width: 860px) { .support-layout { grid-template-columns: 1fr; } .kb-suggest { position: static; } }
+
+/* ── Security pages ─────────────────────────────────────────────────────────────────── */
+ul.checklist { list-style: none; margin: 0; padding: 0; }
+ul.checklist li { display: grid; grid-template-columns: 1.8rem 1fr; gap: .6rem; padding: .65rem 0; border-bottom: 1px solid var(--line); }
+ul.checklist li:last-child { border-bottom: 0; }
+ul.checklist .mark { width: 1.5rem; height: 1.5rem; border-radius: 99px; display: grid; place-items: center; font-weight: 700; font-size: .85rem; }
+ul.checklist .ok .mark { background: var(--good-bg); color: var(--good); }
+ul.checklist .warn .mark { background: var(--warn-bg); color: var(--warn); }
+ul.checklist .fail .mark { background: var(--bad-bg); color: var(--bad); }
+.audit-detail { overflow-wrap: anywhere; display: block; max-width: 38rem; }

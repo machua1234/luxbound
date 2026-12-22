@@ -49,6 +49,8 @@ Demo password: `luxdev123`
 | Tutor Queue | Tutor / lead | `/queue`: follow-ups (owner, next action, due date), items to verify, items awaiting review, overdue work, open tickets |
 | Cohort Overview | Lead | `/overview`: completion rates, overdue work, unanswered tickets, recurring issues by skill |
 | Tutor workload | Lead | `/workload`: each tutor's students, overdue work, items to verify and review, waiting tickets, follow-ups, and first-reply times over the last 30 days. Move students between tutors |
+| Help articles | Everyone | `/help`: fixes written up by tutors, searchable by error text. The support form suggests matching articles while a student types |
+| Attendance | Tutor / lead | `/attendance`: live classes from Squad, with tutors confirming who attended |
 | Activity timeline | Tutor / lead | `/students/<id>/timeline`: everything that happened for one student, newest first, filterable |
 
 Submission status and support status are kept separate and shown **side by side** on every student-facing record.
@@ -94,6 +96,7 @@ Rules run every 15 minutes (`RULES_INTERVAL_MIN`) and after every status change.
 | 2 required assignments overdue, or 1 required project overdue | Catch-up follow-up for the assigned tutor. The tutor proposes a plan (with optional new deadlines and a check-in date), the student gets it as a message from the tutor and selects Agree |
 | Ticket with no tutor reply after 1 working day (Mon–Fri, EAT) | Flagged to the cohort lead to follow up or reassign |
 | ≥3 students (`RECURRING_THRESHOLD`) with open tickets on the same skill within 14 days | Recurring issue and a shared-fix follow-up. The fix goes to every affected student with a “Can you proceed?” check |
+| Missed 2 live classes in a row (`MISSED_CLASSES_THRESHOLD`; excused ones don't count) | Check-in follow-up for the tutor, and a private “we missed you” notice pointing to the recordings. Closed automatically when the student next attends |
 | Tutor requests a revision | Message listing the exact missing deliverables and the resubmission deadline |
 
 The deadline used for reminders is `due_override_at` (approved extension, resubmission, or catch-up date) if one is set, otherwise the original. Students added mid-cohort aren't chased for deadlines that passed before they joined. All notice wording is in `luxbound/messages.py`.
@@ -103,7 +106,8 @@ The deadline used for reminders is `due_override_at` (approved extension, resubm
 1. **Admin → Weekly roster**: CSV `email, first_name, last_name, tutor_email, role`. New people get an invite email.
 2. **Admin → Assignments**: CSV `code, title, week, kind, skill, required, due_at, squad_url, deliverables`. Dates are in EAT and rows are matched by `code`.
 3. Tutors check Squad and confirm status per assignment (bulk) or per student. Once a submission is confirmed, it shows as *Awaiting tutor review*.
-4. Later, if Squad provides a reliable export, use **Admin → Squad status export** (`email, assignment_code, status`) instead. It never overwrites a tutor's review.
+4. **Admin → Class attendance**: CSV `email, session_code, session_date, session_title, status` (`present`, `late`, `absent` or `excused`). New classes are created from the code. If the export lists only attendees, tick *Students not listed were absent*. What a tutor marks on the Attendance page always wins over an import.
+5. Later, if Squad provides a reliable export, use **Admin → Squad status export** (`email, assignment_code, status`) instead. It never overwrites a tutor's review.
 
 Sample CSVs are in `luxbound/static/samples/`.
 
@@ -123,6 +127,10 @@ Copy `.env.example` to `.env` and fill it in. `python -m luxbound` reads it auto
 | `COOKIE_SECURE` | false | Set `true` behind HTTPS |
 | `RULES_INTERVAL_MIN` | 15 | |
 | `RECURRING_THRESHOLD` | 3 | |
+| `MISSED_CLASSES_THRESHOLD` | 2 | Live classes missed in a row before a check-in |
+| `TRUST_PROXY` | false | `true` behind one HTTPS reverse proxy, so the real client IP and scheme are used |
+| `BACKUP_DIR` / `BACKUP_KEEP` | `data/backups` / 14 | |
+| `AUDIT_KEEP_DAYS` | 365 | |
 | `WEEKLY_DIGEST` | on | `off` stops the Monday summary for tutors and the lead |
 | `FLASK_ENV=production` | | Hides the demo accounts on the login page |
 
@@ -141,13 +149,38 @@ luxbound/
   accounts.py     invites, reset links, deactivate / reactivate
   digest.py       Monday weekly summary for tutors and the lead
   prefs.py        which notices each person gets by email (some always are)
+  kb.py           help article search and suggestions
+  security.py     sign-in limits, audit log, production readiness check
+  backup.py       nightly / on-demand SQLite backups
   auth.py         sessions, passwords, CSRF, who can see what
   db.py           SQLite schema and helpers
   views/          routes for each area
   templates/      Jinja pages
 tests/            pytest: rules engine, end-to-end, management / account / reports / digest,
-                  workload / timeline / email preferences
+                  workload / timeline / email preferences, help articles / attendance / security
 ```
+
+## Help articles
+
+Tutors turn a shared fix (on the issue page) or a ticket reply (on the ticket) into a help article, or write one from scratch. Each article has a skill, a title, what the problem looks like (the error text, which is used for matching) and the fix. While a student fills in the support form, the three closest articles appear beside it. On an article, *No, I'm still stuck* opens the support form and tells the tutor which article the student already tried. Staff can see views and helped / didn't-help counts. The author or the lead can edit or archive an article.
+
+## Security and running in production
+
+- **Sign-in limits:** after 5 failed attempts for one email (or 20 from one IP) in 15 minutes, sign-in is paused and the page says for how long. Password reset emails are limited to 3 an hour per address, and the page says the same thing whether or not the account exists. Setting a password from a reset link signs out every other device.
+- **Audit log** (Admin → Security → Audit log): sign-ins, failed and blocked sign-ins, password changes, and every change a tutor or lead makes (endpoint, target and form fields). Passwords, tokens and CSRF values are never stored. It can be filtered by person or text and downloaded as CSV. Entries are kept for `AUDIT_KEEP_DAYS` (365).
+- **Backups:** taken nightly from 02:00 EAT while the portal runs, with SQLite's online backup, so they're safe while people are using it. They go to `BACKUP_DIR` (default `data/backups`, file mode 600), and the newest `BACKUP_KEEP` (14) are kept. You can also use Admin → Production readiness → *Back up now*, or `python -m luxbound backup`. To restore, stop the portal, copy a backup over `DB_PATH`, and start it again. Copy backups off the server: they contain password hashes.
+- **Headers:** Content-Security-Policy, `X-Frame-Options: DENY`, `no-store` on signed-in pages, and HSTS when `COOKIE_SECURE=true`.
+
+### Production checklist
+
+Run `python -m luxbound check` (exit code 1 if anything must be fixed), or open **Admin → Production readiness**. Before real students sign in:
+
+1. Serve it over **HTTPS** behind a reverse proxy. Set `PORTAL_URL=https://…`, `COOKIE_SECURE=true` and `TRUST_PROXY=true`.
+2. Set a long random `SESSION_SECRET` (for example `python -c "import secrets; print(secrets.token_hex(32))"`).
+3. Set `FLASK_ENV=production`, and don't set `SEED_DEMO_IF_EMPTY`.
+4. Start from an **empty database**, with no demo accounts, then import the real roster. Nobody should use the demo password.
+5. Configure **SMTP** and send yourself a test with `python -m luxbound mail-test you@example.com`.
+6. Make sure backups land on a persistent disk and get copied off the server. Render's free plan has no persistent disk, so it's only suitable for the demo.
 
 ## Privacy
 
