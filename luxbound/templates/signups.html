@@ -5,6 +5,20 @@
 <h1>Sign-ups</h1>
 <p class="sub">Students and tutors create their own accounts at <a href="/signup">{{ base }}/signup</a> with a join code from you. A student code puts the student in that cohort with a tutor and signs them in straight away. The tutor code makes an account that waits here for your approval. Make a new code if one gets shared too widely: the old one stops working at once.</p>
 
+<div class="card"><p style="margin:0">{% if verification %}{{ pill('good', 'Email confirmation on') }} New accounts work only after the person clicks the link emailed to them.
+  {% else %}{{ pill('neutral', 'Email confirmation off') }} New accounts work straight away. It turns on by itself once real email (SMTP) is set up, or set <code>REQUIRE_EMAIL_VERIFICATION=true</code>.{% endif %}</p></div>
+
+{% if unconfirmed %}<div class="card"><h2>Waiting for email confirmation ({{ unconfirmed|length }})</h2>
+<p class="muted">These people signed up but haven’t clicked their confirmation link. If you know them and the email didn’t arrive, confirm it for them.</p>
+<table>
+  <tr><th>Name</th><th>Email</th><th>Joining as</th><th>Signed up</th><th></th></tr>
+  {% for u in unconfirmed %}<tr>
+    <td><b>{{ u.first_name }} {{ u.last_name }}</b></td><td>{{ u.email }}</td>
+    <td>{{ ('Student, ' ~ u.cohort) if u.role == 'student' else 'Tutor' }}</td><td>{{ u.created_at|fmt }}</td>
+    <td class="actions"><form method="post" action="/admin/signups/{{ u.id }}/confirm" class="inline">{{ csrf_field() }}<button class="btn sm ghost">Confirm for them</button></form></td>
+  </tr>{% endfor %}
+</table></div>{% endif %}
+
 {% if pending %}<div class="card"><h2>Tutors waiting for approval ({{ pending|length }})</h2>
 <table>
   <tr><th>Name</th><th>Email</th><th>Signed up</th><th></th></tr>

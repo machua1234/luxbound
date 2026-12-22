@@ -169,6 +169,9 @@ def readiness(check_demo_passwords=True) -> list[tuple[str, str, str]]:
               if normalise(c["join_code"]) in demo_codes] + (["tutors"] if normalise(tutor_code() or "") in demo_codes else [])
     add(not leaked, "No demo join codes are switched on",
         f"The demo sign-up code is still on for {', '.join(leaked)}. Make new codes on Admin → Sign-ups.", "fail")
+    from .signup import verification_required
+    add(verification_required(), "New sign-ups must confirm their email",
+        "Set up SMTP (or REQUIRE_EMAIL_VERIFICATION=true) so people can’t sign up with someone else’s email.")
     add(env.get("SEED_DEMO_IF_EMPTY", "").lower() != "true", "Demo data won’t be loaded automatically",
         "Remove SEED_DEMO_IF_EMPTY, or an empty database will be filled with demo accounts.", "fail")
     last = latest_backup()

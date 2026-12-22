@@ -141,6 +141,7 @@ Copy `.env.example` to `.env` and fill it in. `python -m luxbound` reads it auto
 | `TRUST_PROXY` | false | `true` behind one HTTPS reverse proxy, so the real client IP and scheme are used |
 | `BACKUP_DIR` / `BACKUP_KEEP` | `data/backups` / 14 | |
 | `AUDIT_KEEP_DAYS` | 365 | |
+| `REQUIRE_EMAIL_VERIFICATION` | on when `SMTP_HOST` is set | New sign-ups must click an emailed link first. `true` or `false` overrides |
 | `WEEKLY_CHECKINS` | on | `off` stops the Thursday check-in reminder and the silent-weeks follow-up |
 | `WEEKLY_DIGEST` | on | `off` stops the Monday summary for tutors and the lead |
 | `FLASK_ENV=production` | | Hides the demo accounts on the login page |
@@ -186,6 +187,12 @@ Students and tutors can create their own accounts at `/signup`, but only with a 
 - An email that already has an account can't sign up again (use Forgot password). Sign-up attempts are limited to 10 an hour per IP.
 
 The demo seed turns on `COHORT-9JOIN` (Cohort 9 students) and `TUTOR-JOIN`. Production readiness fails until you replace them.
+
+### Email confirmation
+
+When real email is set up (`SMTP_HOST`), a new sign-up must click a link emailed to them before the account works, so nobody can sign up with someone else's email. Until then, the account is switched off: the student has no tutor and gets no reminders, and a tutor doesn't reach the lead's approval list. The link opens a **Confirm my email** button rather than confirming on its own, so mail apps that open links to scan them can't confirm by accident. It works once and expires after 2 days, and **Send a new link** on the sign-in and sign-up pages sends another. Signing up again with an unconfirmed email replaces that account, so a typo or a stranger can't lock an address. On Admin → Sign-ups the lead sees who hasn't confirmed and can **Confirm for them** if the email never arrives.
+
+`REQUIRE_EMAIL_VERIFICATION=true` forces confirmation on, and `false` forces it off. Without SMTP it's off by default, because nobody could receive the link (the email still appears in Admin → Outbox).
 
 ## Several cohorts
 

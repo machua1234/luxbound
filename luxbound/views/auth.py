@@ -7,7 +7,9 @@
   marks the token used, signs out all other sessions and signs the user in.
 - /forgot sends a reset link. It always shows the same message so it can't reveal which emails have accounts.
 - /signup creates an account with a join code from the lead (signup.py): students are signed in straight away,
-  tutors wait for the lead's approval.
+  tutors wait for the lead's approval. When email confirmation is on, both first get a /verify link by email.
+- /verify?token=… shows a "confirm my email" button (a POST, so link scanners in mail apps can't confirm by opening it).
+- /verify/resend sends a new confirmation link, with the same answer whether or not the email has an account.
 All sign-in events are written to the audit log.
 """
 from urllib.parse import quote
@@ -35,7 +37,8 @@ SCENES = [
 
 
 def auth_page(mode, **ctx):
-    """Render auth.html in one of its modes ("login", "signup", "forgot", "set_password", "expired").
+    """Render auth.html in one of its modes ("login", "signup", "check_email", "verify", "forgot", "set_password",
+    "expired").
     Demo sign-in buttons appear only when SHOW_DEMO_LOGINS is set."""
     return render_template("auth.html", mode=mode, scenes=SCENES,
                            show_demo=current_app.config["SHOW_DEMO_LOGINS"], **ctx)
@@ -65,8 +68,12 @@ def login_post():
         return resp
     user = get("SELECT * FROM users WHERE email = ? AND active = 1", email)
     if not user or not verify_password(request.form.get("password", ""), user["password_hash"]):
-        pending = get("SELECT * FROM users WHERE email = ? AND signup_pending = 1", email)
-        if pending and verify_password(request.form.get("password", ""), pending["password_hash"]):
+        waiting = get("SELECT * FROM users WHERE email = ? AND (email_verified = 0 OR signup_pending = 1)", email)
+        if waiting and verify_password(request.form.get("password", ""), waiting["password_hash"]):
+            if not waiting["email_verified"]:
+                # Right password, but they never clicked the confirmation link.
+                flash("Confirm your email first: open the link we sent you. Can’t find it? Send a new one below.", "error")
+                return auth_page("check_email", email=email), 403
             # Right password, but the lead hasn't approved this tutor sign-up yet.
             flash("Your tutor account is waiting for the cohort lead to approve it. You’ll get an email when it’s ready.", "error")
             return redirect("/login?email=" + quote(email))
@@ -174,8 +181,18 @@ def signup_post():
     if not role:
         audit("auth.signup_bad_code", v["email"])
         return again("That join code doesn’t work. Check it with your cohort lead; it may have been changed.")
-    if get("SELECT 1 FROM users WHERE email = ?", v["email"]):
+    # An account that never confirmed its email doesn't block the address: signing up again replaces it.
+    if get("SELECT 1 FROM users WHERE email = ? AND email_verified = 1", v["email"]):
         return again("There’s already an account for that email. Sign in, or use Forgot password to set a new password.")
+    verified = not su.verification_required()
+    if not verified:
+        if role == "student":
+            uid = su.create_student(cohort, v["first_name"], v["last_name"], v["email"], hash_password(pw), verified=False)
+        else:
+            uid = su.create_pending_tutor(v["first_name"], v["last_name"], v["email"], hash_password(pw), verified=False)
+        audit("auth.signup", v["email"], {"role": role, "cohort": cohort["name"] if cohort else None,
+                                          "confirmed": False}, actor_id=uid)
+        return auth_page("check_email", email=v["email"])
     if role == "student":
         uid = su.create_student(cohort, v["first_name"], v["last_name"], v["email"], hash_password(pw))
         audit("auth.signup", v["email"], {"role": "student", "cohort": cohort["name"]}, actor_id=uid)
@@ -187,3 +204,55 @@ def signup_post():
     audit("auth.signup", v["email"], {"role": "tutor", "pending": True}, actor_id=uid)
     flash("Thanks! Your tutor account is waiting for the cohort lead to approve it. You’ll get an email, then you can sign in.", "ok")
     return redirect("/login?email=" + quote(v["email"]))
+
+
+# ── Email confirmation ──────────────────────────────────────────────────────────────────
+def _verify_token(value):
+    """The unused, unexpired confirmation token row, or None."""
+    tok = consume_token(value or "")
+    return tok if tok and tok["purpose"] == "verify" else None
+
+
+@bp.get("/verify")
+def verify():
+    """Show the "confirm my email" button for a valid link, or a "link expired" page with a resend form."""
+    tok = _verify_token(request.args.get("token"))
+    if not tok:
+        flash("That confirmation link has expired or was already used. Send yourself a new one.", "error")
+        return auth_page("check_email", email="")
+    user = get("SELECT * FROM users WHERE id = ?", tok["user_id"])
+    return auth_page("verify", token=tok["token"], user=user)
+
+
+@bp.post("/verify")
+def verify_post():
+    """Confirm the email. A student is switched on, given a tutor and signed in; a tutor waits for the lead's approval."""
+    tok = _verify_token(request.form.get("token"))
+    if not tok:
+        flash("That confirmation link has expired or was already used. Send yourself a new one.", "error")
+        return auth_page("check_email", email=""), 400
+    user = get("SELECT * FROM users WHERE id = ?", tok["user_id"])
+    result = su.complete_verification(user["id"])
+    audit("auth.email_confirmed", user["email"], actor_id=user["id"])
+    if result == "student":
+        flash(f"Thanks, {user['first_name']}, your email is confirmed. Your work and deadlines are below.", "ok")
+        resp = make_response(redirect("/"))
+        start_session(resp, user["id"])
+        return resp
+    if result == "tutor":
+        flash("Email confirmed. Your tutor account is now waiting for the cohort lead to approve it. You’ll get an "
+              "email when it’s ready.", "ok")
+    return redirect("/login?email=" + quote(user["email"]))
+
+
+@bp.post("/verify/resend")
+def verify_resend():
+    """Send a new confirmation link to an unconfirmed sign-up, within the reset-email rate limits. The reply is the
+    same either way, so it can't be used to find out which emails have signed up."""
+    email = form("email")[:254].lower()
+    user = su.unconfirmed(email)
+    if user and reset_allowed(email):
+        su.send_verification(user["id"])
+        audit("auth.verify_resent", email, actor_id=user["id"])
+    flash("If that email is waiting to be confirmed, a new link is on its way. Check your spam folder too.", "ok")
+    return auth_page("check_email", email=email)

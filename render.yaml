@@ -36,3 +36,6 @@ services:
         sync: false
       - key: MAIL_FROM
         sync: false
+      # With SMTP set, new sign-ups must confirm their email. Set to "false" to turn that off, "true" to force it.
+      - key: REQUIRE_EMAIL_VERIFICATION
+        sync: false

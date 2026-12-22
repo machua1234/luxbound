@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% set bare = true %}
-{% block title %}{{ {'login': 'Sign in', 'signup': 'Create an account', 'forgot': 'Reset password', 'set_password': 'Set your password', 'expired': 'Link expired'}[mode] }}{% endblock %}
+{% block title %}{{ {'login': 'Sign in', 'signup': 'Create an account', 'check_email': 'Check your email', 'verify': 'Confirm your email', 'forgot': 'Reset password', 'set_password': 'Set your password', 'expired': 'Link expired'}[mode] }}{% endblock %}
 {% block body %}
 <div class="auth">
   <section class="motion" aria-label="How the portal works">
@@ -39,6 +39,23 @@
       <label>Join code<input type="text" name="code" required maxlength="20" autocomplete="off" placeholder="ABCD-2345" value="{{ values.code }}" style="text-transform:uppercase"></label>
       <div class="form-actions"><button class="btn">Create account</button><a class="btn ghost" href="/login">I already have an account</a></div>
       {% if show_demo %}<div class="demo">Demo join codes: <code>COHORT-9JOIN</code> (student, Cohort 9) · <code>TUTOR-JOIN</code> (tutor, needs the lead’s approval)</div>{% endif %}
+    </form>
+  {% elif mode == 'check_email' %}
+    <div class="stack">
+      <h1>Check your email</h1>
+      {% if email %}<p class="sub">We sent a link to <b>{{ email }}</b>. Open it to confirm your email and finish creating your account. It works for 2 days.</p>
+      {% else %}<p class="sub">Enter the email you signed up with and we’ll send a new confirmation link.</p>{% endif %}
+      <form method="post" action="/verify/resend" class="stack">{{ csrf_field() }}
+        <label>{{ 'Didn’t get it? Check spam, or send a new link to' if email else 'Email' }}<input type="email" name="email" required value="{{ email }}"></label>
+        <div class="form-actions"><button class="btn ghost">Send a new link</button><a class="btn ghost" href="/login">Back to sign in</a></div>
+      </form>
+      <p class="muted" style="margin:0">Wrong email? <a href="/signup">Sign up again</a> with the right one.</p>
+    </div>
+  {% elif mode == 'verify' %}
+    <form method="post" action="/verify" class="stack">
+      {{ csrf_field() }}<input type="hidden" name="token" value="{{ token }}">
+      <h1>Confirm your email</h1><p class="sub">Hi {{ user.first_name }}, confirm that <b>{{ user.email }}</b> is your email to finish creating your account.</p>
+      <div class="form-actions"><button class="btn">Confirm my email</button></div>
     </form>
   {% elif mode == 'forgot' %}
     <form method="post" action="/forgot" class="stack">

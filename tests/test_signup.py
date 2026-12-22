@@ -116,3 +116,125 @@ def test_sign_up_is_rate_limited_per_ip(app):
                                "code": "WRONG-CODE"}, "/signup")
         codes.append(r.status_code)
     assert codes[:10] == [400] * 10 and codes[10] == 429
+
+
+# ── Email confirmation (REQUIRE_EMAIL_VERIFICATION or SMTP set up) ───────────────────────
+import re  # noqa: E402
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture
+def confirm_on(monkeypatch):
+    """Turn email confirmation on for one test (without SMTP, mail only goes to the outbox)."""
+    monkeypatch.setenv("REQUIRE_EMAIL_VERIFICATION", "true")
+
+
+def open_code(users):
+    """Make sure Cohort 9 and tutors can sign up again (earlier tests turn codes off). Returns the Cohort 9 code."""
+    run("UPDATE cohorts SET join_code = 'CONF-IRM9' WHERE name = 'Cohort 9'")
+    run("INSERT INTO settings (key, value) VALUES ('tutor_join_code', 'TUTR-CONF') "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    return "CONF-IRM9"
+
+
+def link_for(email):
+    """The token in the newest confirmation email sent to `email`."""
+    row = q("SELECT text FROM outbox WHERE to_email = ? AND subject LIKE 'Confirm your email%' ORDER BY id DESC LIMIT 1", email)
+    return re.search(r"/verify\?token=([0-9a-f]+)", row["text"]).group(1) if row else None
+
+
+def test_student_must_confirm_email_before_the_account_works(app, users, confirm_on):
+    code = open_code(users)
+    c, r = sign_up(app, "imani@students.test", code, first="Imani", password="imani-pass-1")
+    assert r.status_code == 200 and "Check your email" in text(r) and "imani@students.test" in text(r)
+    u = q("SELECT * FROM users WHERE email = 'imani@students.test'")
+    assert (u["active"], u["email_verified"], u["tutor_id"]) == (0, 0, None)
+    assert c.get("/progress").status_code == 302  # not signed in
+    assert not q("SELECT 1 FROM activity WHERE student_id = ?", u["id"])
+    # Signing in with the right password explains what to do.
+    r = Client(app).post("/login", {"email": "imani@students.test", "password": "imani-pass-1"}, "/login")
+    assert r.status_code == 403 and "Confirm your email first" in text(r)
+    token = link_for("imani@students.test")
+    assert token
+    # Opening the link only shows a button; a mail app's link scanner can't confirm it.
+    b = Client(app)
+    r = b.get(f"/verify?token={token}")
+    assert r.status_code == 200 and "Confirm my email" in text(r)
+    assert q("SELECT email_verified FROM users WHERE id = ?", u["id"])["email_verified"] == 0
+    r = b.post("/verify", {"token": token}, f"/verify?token={token}")
+    assert r.status_code == 302 and r.headers["Location"] == "/"
+    u = q("SELECT * FROM users WHERE id = ?", u["id"])
+    assert (u["active"], u["email_verified"]) == (1, 1) and u["tutor_id"]
+    assert "Imani" in text(b.c.get("/progress"))
+    assert q("SELECT 1 FROM activity WHERE student_id = ? AND kind = 'signed_up'", u["id"])
+    assert q("SELECT 1 FROM notifications WHERE user_id = ? AND title = 'New student: Imani Person'", u["tutor_id"])
+    # The link works once.
+    assert "expired" in text(Client(app).get(f"/verify?token={token}"))
+    Client(app).login("imani@students.test", "imani-pass-1")
+
+
+def test_unconfirmed_sign_up_can_be_redone_and_link_resent(app, users, confirm_on):
+    code = open_code(users)
+    sign_up(app, "typo@students.test", code, first="Typo")
+    first = link_for("typo@students.test")
+    # Signing up again with the same, still unconfirmed, email replaces the account and kills the old link.
+    _, r = sign_up(app, "typo@students.test", code, first="Fixed")
+    assert r.status_code == 200
+    assert q("SELECT COUNT(*) AS n FROM users WHERE email = 'typo@students.test'")["n"] == 1
+    assert q("SELECT first_name FROM users WHERE email = 'typo@students.test'")["first_name"] == "Fixed"
+    second = link_for("typo@students.test")
+    assert second != first and "expired" in text(Client(app).get(f"/verify?token={first}"))
+    # Resend: a new link, and the same answer for an email that never signed up.
+    c = Client(app)
+    r = c.post("/verify/resend", {"email": "typo@students.test"}, "/signup")
+    assert "a new link is on its way" in text(r)
+    assert link_for("typo@students.test") not in (first, second)
+    before = q("SELECT COUNT(*) AS n FROM outbox")["n"]
+    r = c.post("/verify/resend", {"email": "nobody@students.test"}, "/signup")
+    assert "a new link is on its way" in text(r) and q("SELECT COUNT(*) AS n FROM outbox")["n"] == before
+    # A confirmed account still can't be signed up over.
+    _, r = sign_up(app, "achieng@students.test", code)
+    assert r.status_code == 400
+
+
+def test_tutor_confirms_email_then_waits_for_the_lead(app, users, confirm_on):
+    open_code(users)
+    sign_up(app, "halima@luxdevhq.test", "TUTR-CONF", first="Halima")
+    uid = user_id("halima@luxdevhq.test")
+    lead_id = user_id("lead@luxdevhq.test")
+    lead = users["lead"]
+    # Before confirming: not in the approval list, no alert to the lead, and approving does nothing.
+    assert not q("SELECT 1 FROM notifications WHERE user_id = ? AND title LIKE 'Tutor sign-up waiting: Halima%'", lead_id)
+    page = text(lead.get("/admin/signups"))
+    assert "Waiting for email confirmation" in page and f"/admin/signups/{uid}/approve" not in page
+    lead.post(f"/admin/signups/{uid}/approve", frm="/admin/signups")
+    assert q("SELECT active FROM users WHERE id = ?", uid)["active"] == 0
+    token = link_for("halima@luxdevhq.test")
+    r = Client(app).post("/verify", {"token": token}, f"/verify?token={token}")
+    assert r.status_code == 302 and "/login" in r.headers["Location"]
+    assert q("SELECT 1 FROM notifications WHERE user_id = ? AND title LIKE 'Tutor sign-up waiting: Halima%'", lead_id)
+    assert f"/admin/signups/{uid}/approve" in text(lead.get("/admin/signups"))
+    lead.post(f"/admin/signups/{uid}/approve", frm="/admin/signups")
+    Client(app).login("halima@luxdevhq.test", "secret123")
+
+
+def test_lead_can_confirm_an_email_for_someone(app, users, confirm_on):
+    code = open_code(users)
+    sign_up(app, "nomail@students.test", code, first="Nomail")
+    uid = user_id("nomail@students.test")
+    assert users["david"].post(f"/admin/signups/{uid}/confirm", frm="/progress").status_code in (302, 403)
+    assert q("SELECT email_verified FROM users WHERE id = ?", uid)["email_verified"] == 0
+    users["lead"].post(f"/admin/signups/{uid}/confirm", frm="/admin/signups")
+    assert q("SELECT active, email_verified FROM users WHERE id = ?", uid) == {"active": 1, "email_verified": 1}
+    Client(app).login("nomail@students.test", "secret123")
+
+
+def test_confirmation_is_off_without_email_and_on_with_smtp(monkeypatch):
+    from luxbound.signup import verification_required
+    monkeypatch.delenv("REQUIRE_EMAIL_VERIFICATION", raising=False)
+    assert not verification_required()
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.test")
+    assert verification_required()
+    monkeypatch.setenv("REQUIRE_EMAIL_VERIFICATION", "false")
+    assert not verification_required()

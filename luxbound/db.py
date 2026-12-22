@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT,
   active INTEGER NOT NULL DEFAULT 1,
   signup_pending INTEGER NOT NULL DEFAULT 0,  -- 1 = signed up as a tutor, waiting for the lead to approve
+  email_verified INTEGER NOT NULL DEFAULT 1,  -- 0 = signed up but hasn't clicked the confirmation link yet
   created_at TEXT NOT NULL
 );
 
@@ -406,6 +407,7 @@ COLUMNS = [
     ("cohorts", "archived_at", "TEXT"),
     ("cohorts", "join_code", "TEXT"),
     ("users", "signup_pending", "INTEGER NOT NULL DEFAULT 0"),
+    ("users", "email_verified", "INTEGER NOT NULL DEFAULT 1"),
 ]
 
 

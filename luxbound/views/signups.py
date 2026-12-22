@@ -5,6 +5,7 @@ for approval.
 - POST /admin/signups/cohort/<id>/code     action=new makes a fresh student code for that cohort, action=off turns it off
 - POST /admin/signups/tutor-code           the same for the tutor code
 - POST /admin/signups/<uid>/approve|decline  let a pending tutor sign in, or refuse them
+- POST /admin/signups/<uid>/confirm        confirm someone's email for them (e.g. the email never arrived)
 Making a new code stops the old one working straight away, so it is the way to "revoke" a code that leaked.
 """
 from flask import Blueprint, abort, flash, redirect, render_template, request
@@ -31,7 +32,8 @@ def page():
                      LEFT JOIN cohorts c ON c.id = u.cohort_id LEFT JOIN users t ON t.id = u.tutor_id
                      WHERE a.kind = 'signed_up' ORDER BY a.created_at DESC LIMIT 20""")
     return render_template("signups.html", active="/admin", cohorts=cohorts, tutor_code=su.tutor_code(),
-                           pending=su.pending_tutors(), recent=recent, base=portal_url())
+                           pending=su.pending_tutors(), unconfirmed=su.unconfirmed_signups(), recent=recent,
+                           base=portal_url(), verification=su.verification_required())
 
 
 def _code_action(save, label):
@@ -69,12 +71,20 @@ def tutor_code():
 @bp.post("/admin/signups/<int:uid>/<action>")
 @lead_only
 def decide(uid, action):
-    """Approve or decline a pending tutor."""
+    """Approve or decline a pending tutor, or confirm an unconfirmed sign-up's email for them."""
     user = get("SELECT * FROM users WHERE id = ?", uid)
-    if not user or action not in ("approve", "decline"):
+    if not user or action not in ("approve", "decline", "confirm"):
         abort(404)
     name = f"{user['first_name']} {user['last_name']}".strip()
-    if action == "approve" and su.approve(uid):
+    if action == "confirm":
+        result = su.complete_verification(uid)
+        if result:
+            audit("signup.confirm_for", user["email"])
+            flash(f"Confirmed {name}’s email. " + ("They can sign in now." if result == "student"
+                                                     else "They’re now in the approval list below."), "ok")
+        else:
+            flash(f"{name}’s email is already confirmed.", "error")
+    elif action == "approve" and su.approve(uid):
         audit("signup.approve", user["email"])
         flash(f"Approved {name}. They can sign in now and have been told by email.", "ok")
     elif action == "decline" and su.decline(uid):
